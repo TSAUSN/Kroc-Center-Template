@@ -446,7 +446,8 @@ export async function applySchema(c, state, ops, { gates, dry, log, allowContent
       state.fieldsOf.set(m.ZUID, []);
     });
   }
-  // A new single-page model gets its page item from Zesty; parents may need it.
+  // A single-page model made through the API gets NO page item (the Manager makes
+  // one; docs/center-sync.md §7). If one appears anyway, note it for parents.
   for (const o of created.filter((o) => o.spec.type === "templateset")) {
     const m = of(o.model);
     if (!m || dry) continue;

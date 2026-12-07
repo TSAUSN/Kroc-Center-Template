@@ -38,16 +38,20 @@ function DayPassIntroBand(props) {
   }
 
   return (
-    <div className="rounded-card bg-success px-7 py-9 text-content-ondark lg:px-12 lg:py-11">
-      <h3 className="mb-4 text-heading-md">{d.title}</h3>
+    // Mobile follows the mobile band design: 30x24 padding, 22px title, 13px
+    // body, full-width stacked buttons. Desktop is unchanged above `lg`.
+    <div className="rounded-card bg-success px-6 py-[30px] text-content-ondark lg:px-12 lg:py-11">
+      <h3 className="mb-3 text-[22px] leading-[1.2] lg:mb-4 lg:text-heading-md lg:leading-[1.25]">
+        {d.title}
+      </h3>
       {d.bodyHtml && d.bodyHtml.__html && (
         <div
-          className="kroc-prose mb-6 max-w-220 text-content-ondark [&_a]:border-white/60 [&_a]:text-white [&_p:last-child]:mb-0"
+          className="kroc-prose mb-4 text-[13px] leading-[1.6] text-content-ondark lg:mb-6 lg:text-[15.5px] lg:leading-[1.7] [&_a]:border-white/60 [&_a]:text-white [&_p]:mb-2.5 lg:[&_p]:mb-3.5 [&_p:last-child]:mb-0"
           dangerouslySetInnerHTML={d.bodyHtml}
         ></div>
       )}
       {ctas.length > 0 && (
-        <div className="flex flex-wrap gap-3">
+        <div className="grid gap-2 lg:flex lg:flex-wrap lg:gap-3">
           {ctas.map((c) => (
             <a
               key={c.label}

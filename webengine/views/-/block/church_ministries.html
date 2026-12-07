@@ -13,7 +13,9 @@
     prayerHeading: item.prayer_request_heading,
     prayerBody: item.prayer_request_body,
     prayerCtaLabel: item.prayer_request_cta_label,
-    prayerCtaUrl: item.prayer_request_cta_link
+    prayerCtaUrl: item.prayer_request_cta_link,
+    prayerSide: item.prayer_request_side,
+    prayerImage: krocEventImage("{{!this.prayer_request_image.getImage(900)}}")
   };
 
   ReactDOM.createRoot(document.getElementById("kroc-church-ministries-{{this.zuid}}")).render(

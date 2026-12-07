@@ -124,12 +124,16 @@ function FeaturedVolunteerOpps(props) {
   return (
     <div>
       {(title || viewAll) && (
-        <div className="mb-[18px] flex items-baseline justify-between gap-4">
-          {title && <h3 className="text-heading-md text-content">{title}</h3>}
+        <div className="mb-3.5 flex items-baseline justify-between gap-4 lg:mb-[18px]">
+          {title && (
+            <h3 className="text-[22px] leading-[1.2] text-content lg:text-heading-md lg:leading-[1.25]">
+              {title}
+            </h3>
+          )}
           {viewAll && (
             <a
               href={viewAll}
-              className="inline-flex flex-none items-center gap-1.5 text-[13px] text-content"
+              className="inline-flex flex-none items-center gap-1.5 text-[13px] text-secondary hover:underline"
             >
               View All Opportunities <Icon className="h-3.5 w-3.5" id="#i-arrowur" />
             </a>

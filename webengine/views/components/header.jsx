@@ -5,13 +5,18 @@ const HEADER_DATA = {
   generalHours: "{{!globals.general_hours}}".trim(),
   phone: "{{!globals.phone}}".trim(),
   utilityLinks: [
-    { label: "Careers", href: "#" },
-    { label: "Donate", href: "#" },
-    { label: "Hours & Closures", href: "#" }
+    { label: "Careers", href: "/careers/" },
+    { label: "Donate", href: "/give/" },
+    { label: "Hours & Closures", href: "/hours/" }
   ],
+  // utilityLinks, ctas and NAV_ITEMS are the DEFAULT header: shown until a
+  // center saves its own in the Navigation Editor (KROC_SAVED_MENU below), and
+  // the editor's starting point. The paths are the template's built pages
+  // (2026-11-16), so they hold on every center. Events goes to the Events list
+  // (2026-11-17); its category items stay "#" until [event_categories] exists.
   ctas: {
-    member: { label: "Become a Member", href: "#" },
-    classes: { label: "Purchase Classes", href: "#" }
+    member: { label: "Become a Member", href: "/membership/" },
+    classes: { label: "Purchase Classes", href: "/categories-page/" }
   }
 };
 
@@ -41,29 +46,168 @@ const EVENT_CATEGORIES = [
 
 const NAV_ITEMS = [
   { label: "Home", href: "/" },
-  { label: "About Us", href: "#" },
-  { label: "Membership", href: "#" },
+  { label: "About Us", href: "/about-us/" },
+  { label: "Membership", href: "/membership/" },
   {
     label: "Classes",
-    href: "#",
+    href: "/categories-page/",
     mega: {
-      index: { label: "All Classes", href: "#" },
+      index: { label: "All Classes", href: "/categories-page/" },
       items: PROGRAM_CATEGORIES
     }
   },
   {
     label: "Events",
-    href: "#",
+    href: "/events/",
     mega: {
-      index: { label: "All Events", href: "#" },
+      index: { label: "All Events", href: "/events/" },
       items: EVENT_CATEGORIES
     }
   },
-  { label: "Rentals", href: "#" },
-  { label: "Church", href: "#" }
+  { label: "Rentals", href: "/rentals/" },
+  { label: "Church", href: "/church/" }
 ];
 
-function SiteHeader() {
+// ── The editable header (Navigation Editor page, /nav-editor/) ───────────
+// The editor saves the header as JSON on its own page item: the single-page
+// model [nav_editor], field menu_json. Stage renders the latest saved version,
+// the live domain the published one. Shape (version 1):
+//   items:   [{ label, url, page, showFrom?, showUntil?,
+//               indexLabel?, children?: [{ label, url, page, icon, showFrom?, showUntil? }] }]
+//   utility: [{ label, url, page, mobile? }]   (mobile: the one link in the mobile top bar)
+//   ctas:    [{ label, url, page }, { label, url, page }]  (navy, red; empty label = hidden)
+// page is the linked page's ZUID (null for a typed URL); url is that page's
+// path when it was saved. showFrom / showUntil ("YYYY-MM-DD", inclusive) make
+// an item seasonal. A missing key falls back to the hardcoded values above,
+// so a center without a saved menu renders exactly as before.
+// The loader prints the saved JSON raw into <script id="kroc-saved-menu">
+// (application/json, inert) and this reads its text. Printed into a JS string
+// with escapeForJs it broke on a typed double quote: AGENTS.md §3 "Escaping:
+// backslashes". The editor stores quotes, backslashes and less-than signs as
+// unicode escapes (krocStoredJson in admintools.jsx).
+const KROC_SAVED_MENU = (() => {
+  const tag = document.getElementById("kroc-saved-menu");
+  const raw = tag ? tag.textContent.trim() : "";
+  try {
+    const menu = raw ? JSON.parse(raw) : null;
+    return menu && Array.isArray(menu.items) ? menu : null;
+  } catch (e) {
+    console.warn("[header] saved menu is not valid JSON; using the default menu");
+    return null;
+  }
+})();
+
+// Today as "YYYY-MM-DD" on the visitor's clock (seasonal items).
+function krocMenuToday() {
+  const t = new Date();
+  return (
+    t.getFullYear() +
+    "-" +
+    String(t.getMonth() + 1).padStart(2, "0") +
+    "-" +
+    String(t.getDate()).padStart(2, "0")
+  );
+}
+
+function krocMenuShows(n, today) {
+  return !(n.showFrom && today < n.showFrom) && !(n.showUntil && today > n.showUntil);
+}
+
+// The saved menu -> NAV_ITEMS' shape, without the seasonal items that are
+// out of their dates today.
+function krocNavFromMenu(menu, today = krocMenuToday()) {
+  const items = (menu && Array.isArray(menu.items) && menu.items) || [];
+  return items
+    .filter((n) => krocMenuShows(n, today))
+    .map((n) => {
+      const href = n.url || "#";
+      const children = (Array.isArray(n.children) ? n.children : []).filter((c) =>
+        krocMenuShows(c, today)
+      );
+      if (!Array.isArray(n.children) || !n.children.length) {
+        return { label: n.label, href };
+      }
+      return {
+        label: n.label,
+        href,
+        mega: {
+          index: { label: n.indexLabel || "All " + n.label, href },
+          items: children.map((c) => ({
+            label: c.label,
+            href: c.url || "#",
+            icon: c.icon || "#i-arrowur"
+          }))
+        }
+      };
+    });
+}
+
+// Everything the header draws from the menu, with the hardcoded fallbacks.
+function krocHeaderFromMenu(menu, today = krocMenuToday()) {
+  const utility =
+    menu && Array.isArray(menu.utility)
+      ? menu.utility.map((u) => ({ label: u.label, href: u.url || "#", mobile: !!u.mobile }))
+      : HEADER_DATA.utilityLinks.map((u) => ({
+          label: u.label,
+          href: u.href,
+          mobile: u.href === "/hours/"
+        }));
+  const ctas =
+    menu && Array.isArray(menu.ctas)
+      ? [0, 1].map((i) => {
+          const c = menu.ctas[i] || {};
+          return { label: (c.label || "").trim(), href: c.url || "#" };
+        })
+      : [HEADER_DATA.ctas.member, HEADER_DATA.ctas.classes];
+  return {
+    nav: menu ? krocNavFromMenu(menu, today) : NAV_ITEMS,
+    utilityLinks: utility,
+    mobileLink: utility.find((u) => u.mobile) || null,
+    ctas
+  };
+}
+
+// Mobile logo: shrinks inside its min-w-0 link rather than pushing the menu
+// button off a 360-390px screen. Inline, not classes, so the header works with
+// a live stylesheet built before these classes existed.
+const KROC_LOGO_FIT = { maxWidth: "100%", objectPosition: "left center" };
+
+// The editor's mobile preview loads a site page in an iframe; that page's
+// header then shows the editor's draft (window.krocNavDraft on the parent,
+// same origin only: a cross-origin parent throws and is ignored).
+function useKrocNavDraft() {
+  const parentWin = () => {
+    try {
+      return window.parent !== window && window.parent.krocNavDraft !== undefined
+        ? window.parent
+        : null;
+    } catch (e) {
+      return null;
+    }
+  };
+  const [draft, setDraft] = React.useState(() => {
+    const w = parentWin();
+    return w ? w.krocNavDraft : null;
+  });
+  React.useEffect(() => {
+    const w = parentWin();
+    if (!w) {
+      return undefined;
+    }
+    const on = () => setDraft(w.krocNavDraft);
+    w.addEventListener("kroc-nav-draft", on);
+    return () => w.removeEventListener("kroc-nav-draft", on);
+  }, []);
+  return draft;
+}
+
+// menu: optional, the editor's desktop preview passes its draft. The site
+// renders <SiteHeader/> with no props and shows the saved menu.
+function SiteHeader({ menu } = {}) {
+  const draft = useKrocNavDraft();
+  const h = krocHeaderFromMenu(menu || draft || KROC_SAVED_MENU);
+  const NAV = h.nav;
+  const [cta1, cta2] = h.ctas;
   const d = HEADER_DATA;
   const [open, setOpen] = React.useState(false);
   const [openMega, setOpenMega] = React.useState(null);
@@ -92,7 +236,7 @@ function SiteHeader() {
     };
   }, [openMega]);
 
-  const mega = NAV_ITEMS.find((n) => n.label === openMega && n.mega);
+  const mega = NAV.find((n) => n.label === openMega && n.mega);
 
   return (
     <React.Fragment>
@@ -108,7 +252,7 @@ function SiteHeader() {
             {d.region}
           </span>
           <nav className="flex items-center gap-2.5">
-            {d.utilityLinks.map((link, i) => (
+            {h.utilityLinks.map((link, i) => (
               <React.Fragment key={link.label}>
                 {i > 0 && <span className="text-[#c8c8cf]">|</span>}
                 <a
@@ -133,7 +277,7 @@ function SiteHeader() {
             )}
           </a>
           <nav className="flex flex-1 items-center gap-[22px] text-body-md text-content">
-            {NAV_ITEMS.map((item) => {
+            {NAV.map((item) => {
               const isOpen = openMega === item.label;
               if (item.mega) {
                 return (
@@ -176,12 +320,16 @@ function SiteHeader() {
             })}
           </nav>
           <div className="flex items-center gap-2.5">
-            <a href={d.ctas.member.href} className="btn btn-info btn-sm">
-              {d.ctas.member.label}
-            </a>
-            <a href={d.ctas.classes.href} className="btn btn-primary btn-sm">
-              {d.ctas.classes.label}
-            </a>
+            {cta1.label && (
+              <a href={cta1.href} className="btn btn-info btn-sm">
+                {cta1.label}
+              </a>
+            )}
+            {cta2.label && (
+              <a href={cta2.href} className="btn btn-primary btn-sm">
+                {cta2.label}
+              </a>
+            )}
           </div>
 
           {/* mega panel (NAV-2) */}
@@ -226,14 +374,24 @@ function SiteHeader() {
             <Icon className="h-3 w-3 flex-none text-primary" id="#i-pin" />
             <span className="truncate">{d.regionShort}</span>
           </span>
-          <a href="#" className="whitespace-nowrap underline decoration-primary underline-offset-2">
-            Hours &amp; Closures
-          </a>
+          {h.mobileLink && (
+            <a
+              href={h.mobileLink.href}
+              className="whitespace-nowrap underline decoration-primary underline-offset-2"
+            >
+              {h.mobileLink.label}
+            </a>
+          )}
         </div>
         <div className="flex items-center gap-3 px-4 py-3">
-          <a href="/" className="flex-none" aria-label={SITE_NAME}>
+          <a href="/" className="min-w-0 flex-shrink" aria-label={SITE_NAME}>
             {d.logo ? (
-              <img src={d.logo} alt={SITE_NAME} className="h-9 w-auto" />
+              <img
+                src={d.logo}
+                alt={SITE_NAME}
+                className="h-9 w-auto object-contain"
+                style={KROC_LOGO_FIT}
+              />
             ) : (
               <span className="text-title-lg font-bold tracking-tight text-primary">
                 {SITE_NAME}
@@ -248,12 +406,14 @@ function SiteHeader() {
             >
               <Icon className="h-5 w-5" id="#i-search" />
             </button>
-            <a
-              href={d.ctas.member.href}
-              className="btn btn-primary inline-flex h-[42px] rounded-full px-4 text-[13.5px]"
-            >
-              {d.ctas.member.label}
-            </a>
+            {cta1.label && (
+              <a
+                href={cta1.href}
+                className="btn btn-primary inline-flex h-[42px] rounded-full px-4 text-[13.5px]"
+              >
+                {cta1.label}
+              </a>
+            )}
             <button
               type="button"
               className="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-surface-muted text-content"
@@ -303,7 +463,7 @@ function SiteHeader() {
             </button>
           </div>
           <ul className="mt-2">
-            {NAV_ITEMS.map((item) => {
+            {NAV.map((item) => {
               const subOpen = openSub === item.label;
               return (
                 <li key={item.label} className="border-b border-[#f0f0f2]">
@@ -368,14 +528,20 @@ function SiteHeader() {
               );
             })}
           </ul>
-          <div className="mt-4 grid grid-cols-2 gap-2.5">
-            <a href={d.ctas.member.href} className="btn btn-info">
-              {d.ctas.member.label}
-            </a>
-            <a href={d.ctas.classes.href} className="btn btn-primary">
-              {d.ctas.classes.label}
-            </a>
-          </div>
+          {(cta1.label || cta2.label) && (
+            <div className={cx("mt-4 grid gap-2.5", cta1.label && cta2.label ? "grid-cols-2" : "")}>
+              {cta1.label && (
+                <a href={cta1.href} className="btn btn-info">
+                  {cta1.label}
+                </a>
+              )}
+              {cta2.label && (
+                <a href={cta2.href} className="btn btn-primary">
+                  {cta2.label}
+                </a>
+              )}
+            </div>
+          )}
           <div className="mt-4 flex items-center gap-4 border-t border-[#f0f0f2] pt-4 text-content">
             <SocialLinks iconClass="h-5 w-5" />
           </div>

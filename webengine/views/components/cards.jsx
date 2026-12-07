@@ -18,7 +18,8 @@ const krocStoryToCard = (row) => {
   const thumb = krocFirstOf(it.story_image_thumbnail) || krocFirstOf(it.story_image_desktop);
   const category = krocFirstOf(it.related_program_category);
   return {
-    zuid: it.zuid || "",
+    // toJson() puts the ZUID under meta; without it curation order is lost
+    zuid: it.zuid || (it.meta && it.meta.zuid) || "",
     title: it.title,
     date: krocFormatDate(it.story_date),
     author: it.author,
@@ -128,8 +129,10 @@ function StoryCarousel(props) {
 
   return (
     <div>
-      <div className="mb-[18px] flex items-baseline justify-between gap-4">
-        <h3 className="text-heading-md text-content">{props.title}</h3>
+      <div className="mb-3.5 flex items-baseline justify-between gap-4 lg:mb-[18px]">
+        <h3 className="text-[22px] leading-[1.2] text-content lg:text-heading-md lg:leading-[1.25]">
+          {props.title}
+        </h3>
         {props.action}
       </div>
       <div className="relative">
@@ -146,9 +149,11 @@ function StoryCarousel(props) {
             </div>
           ))}
         </div>
+        {/* Arrows on desktop only: the mobile design is a swipe rail, and an
+            arrow there sits on top of the card title. */}
         {nav.overflow && (
           <React.Fragment>
-            <div className="absolute left-2 top-1/2 z-10 -translate-y-1/2">
+            <div className="absolute left-2 top-1/2 z-10 hidden -translate-y-1/2 lg:block">
               <CarouselArrow
                 dir={-1}
                 label="Previous stories"
@@ -156,7 +161,7 @@ function StoryCarousel(props) {
                 onClick={() => scroll(-1)}
               />
             </div>
-            <div className="absolute right-2 top-1/2 z-10 -translate-y-1/2">
+            <div className="absolute right-2 top-1/2 z-10 hidden -translate-y-1/2 lg:block">
               <CarouselArrow
                 dir={1}
                 label="Next stories"
@@ -249,20 +254,45 @@ function TierCard(props) {
 // its own Purchase CTA. Sibling of TierCard: that one is a compact priced row,
 // this is the big centred card.
 // card = { audience, label, price (preformatted), ages, ctaLabel, ctaUrl }
+// "$15" -> superscript "$" + 15; "$12.50" -> "$" + 12 + superscript "50"
+// (QA 2442, Erin: superscript the dollar sign, and the cents when a price
+// has them). Anything else ("Free") prints as it is.
+function PassPrice(props) {
+  const m = /^\$([\d,]+)(?:\.(\d{2}))?$/.exec(String(props.value || "").trim());
+  if (!m) {
+    return props.value || null;
+  }
+  return (
+    <React.Fragment>
+      <sup className="relative -top-[0.1em] align-super text-[0.45em]">$</sup>
+      {m[1]}
+      {m[2] && <sup className="relative -top-[0.1em] ml-0.5 align-super text-[0.45em]">{m[2]}</sup>}
+    </React.Fragment>
+  );
+}
+
 function PassCard(props) {
   const c = props.card;
   return (
-    <div className="flex flex-col items-center rounded-card bg-surface px-10 py-11 text-center">
-      <div className="mb-1.5 text-[26px] text-content">
+    // Mobile pass card (prototype m-pages-new 6.16): 30x24 padding, 21px
+    // title, 52px price, full-width button. Desktop above `lg`.
+    <div className="flex flex-col items-center rounded-card bg-surface px-6 py-[30px] text-center lg:px-10 lg:py-11">
+      <div className="mb-1 text-[21px] text-content lg:mb-1.5 lg:text-[26px]">
         <strong className="font-semibold">{c.audience}</strong>
         {c.label ? " " + c.label : ""}
       </div>
       {c.price && (
-        <div className="mb-1 mt-1.5 text-[64px] leading-none text-secondary">{c.price}</div>
+        <div className="mb-1 mt-1.5 text-[52px] leading-none text-secondary lg:text-[64px]">
+          <PassPrice value={c.price} />
+        </div>
       )}
-      {c.ages && <div className="mb-6 text-[14px] text-content-muted">{c.ages}</div>}
+      {c.ages && (
+        <div className="mb-[18px] text-[13px] text-content-muted lg:mb-6 lg:text-[14px]">
+          {c.ages}
+        </div>
+      )}
       {c.ctaLabel && c.ctaUrl && (
-        <a href={c.ctaUrl} className="btn btn-primary btn-lg mt-auto">
+        <a href={c.ctaUrl} className="btn btn-primary btn-lg mt-auto w-full lg:w-auto">
           {c.ctaLabel}
         </a>
       )}

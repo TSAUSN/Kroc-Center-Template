@@ -1,0 +1,47 @@
+<section class="mx-4 mt-9" id="kroc-featured-cards-{{this.zuid}}"></section>
+
+<script type="text/babel" data-presets="react">
+(() => {
+  // No toJson() on this item: it would resolve the two relations two levels
+  // deep (slow), and on a Freestyle-placed item it can break escaping. The
+  // picks print through the views/datasets snippets instead, rows separated
+  // with _arraycomma on their own line (npm run format moves a comma that
+  // follows a masked include).
+  const data = {
+    heading: "{{!this.heading.escapeForJs()}}",
+    // open classes the editor picked (the row's page is the picked class page)
+    classes: [
+      {{each tr_classes as cls where FIND_IN_SET(cls.page, '{this.featured_classes}') AND cls.active = 1}}
+      {{ include /datasets/class.json }}
+      {{cls._arraycomma}}
+      {{end-each}}
+    ],
+    // Zesty-only facts of those class pages (photo, class type), keyed by URL
+    classPages: [
+      {{each classes as cp where FIND_IN_SET(cp.zuid, '{this.featured_classes}')}}
+      {
+        url: "{{cp.getUrl()}}",
+        kind: "{{!cp.class_type.escapeForJs()}}",
+        image: krocEventImage("{{!cp.hero_image_desktop.getImage(800)}}")
+      }
+      {{cp._arraycomma}}
+      {{end-each}}
+    ],
+    events: [
+      {{each events as ev where FIND_IN_SET(ev.zuid, '{this.featured_events}')}}
+      {
+        thumb: "{{!ev.hero_image_thumbnail.getImage(800)}}",
+        hero: "{{!ev.hero_image.getImage(800)}}",
+        url: "{{ev.getUrl()}}",
+        item: {{ include /datasets/event.json }}
+      }
+      {{ev._arraycomma}}
+      {{end-each}}
+    ]
+  };
+
+  ReactDOM.createRoot(document.getElementById("kroc-featured-cards-{{this.zuid}}")).render(
+    <FeaturedCards data={data} />
+  );
+})();
+</script>

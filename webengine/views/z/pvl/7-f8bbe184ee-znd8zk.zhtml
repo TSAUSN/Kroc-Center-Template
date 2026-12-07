@@ -1,0 +1,5 @@
+<div className={styles.pvlRoot}>
+	{{block('/-/block/hero.html?variant=7-889ad6bec9-2gmttc')}}
+	{{block('/-/block/custom_forms.html?variant=7-eae89b97bc-7x5gfl')}}
+	{{block('/-/block/custom_forms.html?variant=7-e4c08ba5e4-2d6dbf')}}
+</div>

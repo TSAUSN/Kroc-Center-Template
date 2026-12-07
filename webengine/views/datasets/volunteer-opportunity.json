@@ -1,0 +1,27 @@
+(**
+  One [volunteer_opportunities] item as an object for krocVolunteerFromItem
+  (volunteers.jsx) and krocOpportunityToCard (featuredvolunteers.jsx). Include
+  it inside a loop over volunteer_opportunities whose alias is vo; the caller
+  adds the resolved images and the URL beside it.
+  Not toJson(): on an item with a Freestyle layout, toJson() also prints the
+  layout's block data and its escaping breaks the script (found on events,
+  2026-11-17). Text goes through escapeForJs. The two repeaters print raw
+  inside brackets, so an empty one still parses; the reader flattens them.
+**)
+{
+  "zuid": "{{vo.zuid}}",
+  "opportunity_title": "{{!vo.opportunity_title.escapeForJs()}}",
+  "excerpt": "{{!vo.excerpt.escapeForJs()}}",
+  "about_this_opportunity": "{{!vo.about_this_opportunity.escapeForJs()}}",
+  "start_date": "{{!vo.start_date}}",
+  "end_date": "{{!vo.end_date}}",
+  "shifts": [{{!vo.shifts}}],
+  "role_requirements": "{{!vo.role_requirements.escapeForJs()}}",
+  "required_trainings": [{{!vo.required_trainings}}],
+  "location": "{{!vo.location.escapeForJs()}}",
+  "register_link": "{{!vo.register_link.escapeForJs()}}",
+  "contact_name": "{{!vo.contact_name.escapeForJs()}}",
+  "contact_phone": "{{!vo.contact_phone.escapeForJs()}}",
+  "contact_email": "{{!vo.contact_email.escapeForJs()}}",
+  "artwork_mode": "{{!vo.artwork_mode}}"
+}

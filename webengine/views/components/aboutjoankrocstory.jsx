@@ -105,7 +105,7 @@ function AboutJoanKrocStory(props) {
         )}
 
         {videoId && (
-          <div className="relative mx-auto mt-[18px] aspect-video w-full max-w-[820px] overflow-hidden rounded-[12px] bg-black lg:mt-7 lg:rounded-[14px]">
+          <div className="relative mx-auto mt-[18px] aspect-video w-full max-w-[820px] overflow-hidden lg:max-w-none rounded-[12px] bg-black lg:mt-7 lg:rounded-[14px]">
             <iframe
               title={d.titleEmphasis || d.title}
               src={"https://www.youtube.com/embed/" + videoId}

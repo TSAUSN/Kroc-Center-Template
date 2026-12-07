@@ -147,12 +147,14 @@ async function cmdBuild(path) {
   writeFileSync(`${base}.zhtml`, files.zhtml);
   console.log(execFileSync("node", [SYNC, "push", `${base}.json`, `${base}.zhtml`], { cwd: ROOT, encoding: "utf8" }).trim());
   pullToLocal();
-  await verify(host, pathPart, blocks);
+  // The item's real path, not its pathPart: the homepage's pathPart is
+  // "zesty_home" but it is served at "/".
+  await verify(host, item.web?.path || `/${pathPart}/`, blocks);
 }
 
 // Each block view mounts <section id="kroc-…-<variant zuid>">; all must appear, in order.
-async function verify(host, pathPart, blocks) {
-  const url = `https://${host}/${pathPart}/`;
+async function verify(host, path, blocks) {
+  const url = `https://${host}${path}`;
   const res = await fetch(`${url}?_t=${Date.now()}`);
   const html = await res.text();
   let at = 0;

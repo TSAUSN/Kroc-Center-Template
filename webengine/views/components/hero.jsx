@@ -54,6 +54,63 @@ const KROC_HERO_H = {
   tall: "min-h-140 lg:min-h-110"
 };
 
+// QA 2527 / 2536: an editor types <br> where a line should break ("The
+// Salvation Army<br>Kroc Center"); the heading is a single-line field, so
+// Enter isn't available. Rendered as real breaks, never as HTML.
+function KrocBreaks(props) {
+  const parts = String(props.text == null ? "" : props.text).split(/<br\s*\/?>/i);
+  return parts.map((p, i) => (
+    <React.Fragment key={i}>
+      {i > 0 && <br />}
+      {p}
+    </React.Fragment>
+  ));
+}
+
+// QA 2525 (Erin, T10: native upload for silent b-roll): a muted, looping
+// background video over the hero image, which stays as its poster and fallback.
+// Phones get Background Video Mobile when there is one. Nothing plays for a
+// visitor who asks for reduced motion.
+function HeroBackgroundVideo(props) {
+  const pick = () => {
+    if (typeof window === "undefined" || !window.matchMedia) {
+      return props.src || "";
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return "";
+    }
+    const mobile = window.matchMedia("(max-width: 1023px)").matches;
+    return (mobile && props.mobileSrc) || props.src || "";
+  };
+  const [src, setSrc] = React.useState(pick);
+  React.useEffect(() => {
+    if (!window.matchMedia) {
+      return undefined;
+    }
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const onChange = () => setSrc(pick());
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [props.src, props.mobileSrc]);
+  if (!src) {
+    return null;
+  }
+  return (
+    <video
+      key={src}
+      className="absolute inset-0 h-full w-full object-cover"
+      src={src}
+      poster={props.poster || undefined}
+      autoPlay
+      muted
+      loop
+      playsInline
+      preload="metadata"
+      aria-hidden="true"
+    ></video>
+  );
+}
+
 function HeroBlock(props) {
   const d = props.data || {};
   const [playing, setPlaying] = React.useState(false);
@@ -114,7 +171,7 @@ function HeroBlock(props) {
           centered && "mx-auto max-w-190"
         )}
       >
-        {d.heading}
+        <KrocBreaks text={d.heading} />
       </h1>
       {d.subheading && (
         <p
@@ -123,7 +180,7 @@ function HeroBlock(props) {
             centered && "mx-auto"
           )}
         >
-          {d.subheading}
+          <KrocBreaks text={d.subheading} />
         </p>
       )}
       {ctas.length > 0 && (
@@ -188,7 +245,7 @@ function HeroBlock(props) {
     >
       {playing && videoId ? (
         <iframe
-          title={d.heading}
+          title={String(d.heading).replace(/<br\s*\/?>/gi, " ")}
           src={"https://www.youtube.com/embed/" + videoId + "?autoplay=1"}
           className="absolute inset-0 z-3 block h-full w-full border-0"
           allow="autoplay; encrypted-media"
@@ -212,12 +269,19 @@ function HeroBlock(props) {
               />
             </picture>
           )}
-          <div className="absolute inset-0 bg-linear-to-t from-black/85 to-black/15 lg:to-black/20"></div>
+          {(d.bgVideo || d.bgVideoMobile) && (
+            <HeroBackgroundVideo src={d.bgVideo} mobileSrc={d.bgVideoMobile} poster={poster} />
+          )}
+          {/* QA 2525 (Erin): Image Overlay = Off for artwork with its own
+              darkening baked in. Empty = On, so existing heroes keep it. */}
+          {krocHeroToken(d.imageOverlay, "on") !== "off" && (
+            <div className="absolute inset-0 bg-linear-to-t from-black/85 to-black/15 lg:to-black/20"></div>
+          )}
           {media === "video" && videoId && (
             <button
               type="button"
               onClick={() => setPlaying(true)}
-              aria-label={"Play video: " + d.heading}
+              aria-label={"Play video: " + String(d.heading).replace(/<br\s*\/?>/gi, " ")}
               className="absolute top-[34%] left-1/2 z-3 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/92 text-content transition hover:bg-white"
             >
               <Icon className="h-6.5 w-6.5" id="#i-play" />

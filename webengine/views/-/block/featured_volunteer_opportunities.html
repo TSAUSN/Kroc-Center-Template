@@ -9,11 +9,14 @@
     displayMode: "{{!this.display_mode}}",
     zuids: "{{!this.featured_opportunities}}",
     opportunities: [
-      {{each volunteer_opportunities as v where FIND_IN_SET(v.zuid, '{this.featured_opportunities}')}}
+      {{each volunteer_opportunities as vo where FIND_IN_SET(vo.zuid, '{this.featured_opportunities}')}}
       {
-        item: {{v.toJson()}},
-        hero: "{{!v.hero_image.getImage(800)}}",
-        url: "{{v.getUrl()}}"
+        // not toJson(): it breaks on an opportunity that has blocks placed on it
+        hero:
+          krocEventImage("{{!vo.hero_image_thumbnail.getImage(800)}}") ||
+          krocEventImage("{{!vo.hero_image.getImage(800)}}"),
+        url: "{{vo.getUrl()}}",
+        item: {{ include /datasets/volunteer-opportunity.json }}
       },
       {{end-each}}
       null

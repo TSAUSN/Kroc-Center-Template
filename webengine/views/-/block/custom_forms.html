@@ -1,57 +1,35 @@
-<div class="template-alert">
-	<style>
-	.template-alert {
-		display: flex;
-		justify-content: center;
-		align-items: center;
-		height: 100%;
-		background-color: #10182880;
-	}
-	.alert-box {
-		box-sizing: border-box;
-		background-color: #FEF0C7;
-		border-radius: 8px;
-		padding: 32px;
-		width: 520px;
-		font-family: Arial, sans-serif;
-	}
-		.alert-icon {
-		color: #ff9f00;
-		font-size: 48px;
-		margin-bottom: 16px;
-	}
-	.alert-title {
-		font-weight: bold;
-		color: #B54708;
-		font-size: 32px;
-		margin-bottom: 8px;
-		line-height: 38px;
-	}
-	.alert-description {
-		color: #B54708;
-		font-size: 32px;
-		line-height: 48px;
-		margin-bottom: 20px;
-	}
-	.button {
-		display: inline-block;
-		background-color: #F79009;
-		color: white;
-		border: none;
-		border-radius: 8px;
-		padding: 10px 10px;
-		cursor: pointer;
-		font-size: 24px;
-		text-decoration: none;
-		line-height: 32px;
-	}
-	</style>
-	<div class="alert-box">
-		<div class="alert-icon">⚠️</div>
-		<div class="alert-title">Template File is empty</div>
-		<div class="alert-description">
-			Please add in the code for the block via the Code App.
-		</div>
-		<a href="https://8-80c0bba6b8-lhkcc7.manager.zesty.io/code/file/views/11-ace2a099cc-5tb1kp" target="_blank" class="button"><> Edit Template File {{this.form_name}}</a>
-  </div>
-</div>
+<section class="mx-4 mt-9 lg:mt-12" id="kroc-custom-forms-{{this.zuid}}">
+  <div data-kroc-form-mount></div>
+  <script type="application/json" data-kroc-form-json>{{!this.form_json}}</script>
+</section>
+
+<script type="text/babel" data-presets="react">
+(() => {
+  // The form's fields and layout are Form (JSON), written by the Form Editor
+  // page; its shape is in components/forms.jsx. The JSON is printed raw into
+  // the inert application/json tag above and read from there: inside a JS
+  // string it broke, because escapeForJs() and toJson() both let the JSON's
+  // own backslash escapes through for JavaScript to decode (a 27-inch monitor
+  // option written with a double quote did it, 2026-12-04). Raw printing
+  // keeps every escape except a doubled backslash, so the editor writes a
+  // backslash, and a less-than sign, as unicode escapes. The plain text
+  // fields go through escapeForJs, which handles quotes and newlines.
+  const root = document.getElementById("kroc-custom-forms-{{this.zuid}}");
+  const jsonTag = root.querySelector("[data-kroc-form-json]");
+  const data = {
+    formName: "{{!this.form_name.escapeForJs()}}",
+    heading: "{{!this.heading.escapeForJs()}}",
+    intro: "{{!this.intro.escapeForJs()}}",
+    submitLabel: "{{!this.submit_label.escapeForJs()}}",
+    behavior: "{{!this.post_submit_behavior.escapeForJs()}}",
+    successMessage: "{{!this.success_message.escapeForJs()}}",
+    redirectUrl: "{{!this.redirect_url.escapeForJs()}}",
+    emailTo: "{{!this.email_recipients.escapeForJs()}}",
+    json: jsonTag ? jsonTag.textContent : ""
+  };
+
+  ReactDOM.createRoot(root.querySelector("[data-kroc-form-mount]")).render(
+    <KrocForm data={data} />
+  );
+})();
+</script>

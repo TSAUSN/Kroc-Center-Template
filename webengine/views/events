@@ -1,2 +1,50 @@
-(** default code https://zesty.org/services/web-engine/introduction-to-parsley/parsley-autolayout **)
-{{this.autolayout()}}
+(**
+  Event detail — [events] pageset (Figma 6.11: desktop 95:1493, mobile 663:2622).
+  Each event prints through views/datasets/event.json (escapeForJs per field;
+  not toJson, which breaks on an event that has a Freestyle layout), with its
+  images and URL resolved beside it. The page's own event and the others for
+  the Other Events cards print the same way; the view prints
+  every event and EventDetail keeps the next three upcoming, because "now" is
+  the visitor's clock.
+  Blocks (gallery, documents) come from the event's own Freestyle layout: the
+  autolayout call renders it. With no layout saved it prints the item's raw
+  fields instead (pal-container), which the wrapper hides.
+**)
+<section class="mx-4 mt-4" id="kroc-event-{{this.zuid}}"></section>
+
+<div class="[&>.pal-container]:hidden">{{ this.autolayout(auto) }}</div>
+
+<section class="mx-4 mt-12" id="kroc-event-others-{{this.zuid}}"></section>
+
+<script type="text/babel" data-presets="react">
+(() => {
+  const allUrl = "{{each events_page as ep limit 1}}{{ep.getUrl()}}{{end-each}}".trim();
+  const event = {
+    item: {{each events as ev where ev.zuid = '{this.zuid}'}}{{ include /datasets/event.json }}{{end-each}},
+    hero: "{{!this.hero_image.getImage(1600)}}",
+    heroMobile: "{{!this.hero_image_mobile.getImage(900)}}",
+    url: "{{this.getUrl()}}"
+  };
+  const others = [
+    {{each events as ev where ev.zuid != '{this.zuid}' sort by ev.start_datetime asc}}
+    {
+      item: {{ include /datasets/event.json }},
+      thumb: "{{!ev.hero_image_thumbnail.getImage(800)}}",
+      hero: "{{!ev.hero_image.getImage(800)}}",
+      url: "{{ev.getUrl()}}"
+    },
+    {{end-each}}
+    null
+  ]
+    .filter(Boolean)
+    .map(krocEventFromItem);
+  const data = { event: event, allUrl: allUrl };
+
+  ReactDOM.createRoot(document.getElementById("kroc-event-{{this.zuid}}")).render(
+    <EventDetail data={data} />
+  );
+  ReactDOM.createRoot(document.getElementById("kroc-event-others-{{this.zuid}}")).render(
+    <OtherEvents events={others} allUrl={allUrl} />
+  );
+})();
+</script>

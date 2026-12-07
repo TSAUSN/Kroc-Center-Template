@@ -4,7 +4,9 @@
 (() => {
   const data = {
     title: "{{!this.gallery_name}}",
+    eyebrow: "{{!this.eyebrow}}".trim(),
     layout: "{{!this.layout_variant}}",
+    slideFit: "{{!this.slide_fit}}",
     images: [
       {{each media.{this.images} as img}}
       { src: "{{img.image.getImage()}}", alt: "{{img.image.getImageTitle()}}" },

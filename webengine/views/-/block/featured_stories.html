@@ -5,12 +5,16 @@
   const data = {
     title: "{{!this.block_name}}",
     displayMode: "{{!this.display_mode}}",
+    viewAllLabel: "{{!this.view_all_label.escapeForJs()}}",
+    storiesUrl: "{{each stories_page as sp limit 1}}{{sp.getUrl()}}{{end-each}}".trim(),
     zuids: "{{!this.featured_stories}}",
     stories: [
       {{each stories as s where FIND_IN_SET(s.zuid, '{this.featured_stories}')}}
       {
         item: {{s.toJson()}},
-        url: "{{s.getUrl()}}"
+        url: "{{s.getUrl()}}",
+        // the featured layout's large card wants a wider image than the thumbnail
+        large: "{{!s.story_image_desktop.getImage(1400)}}"
       },
       {{end-each}}
       null

@@ -6,7 +6,8 @@
 // against the model's fields before the first request — unknown fields,
 // unknown repeater keys, dropdown values that aren't options, wrong types —
 // and written in the shape the Manager stores (yes_no 0/1, currency as a
-// string, images and relations as comma-joined ZUIDs, repeaters as arrays of
+// string, images and relations as comma-joined ZUIDs (images may also be
+// https:// URLs), repeaters as arrays of
 // row objects). Nothing is published: dev renders the latest saved version.
 // og_image is stamped with the screenshot URL the Manager would write: the
 // API never requests a screenshot, and that URL is the only place
@@ -78,8 +79,11 @@ function coerce(field, value, at, subFields) {
   if (t in ZUID_LISTS) {
     const list = Array.isArray(value) ? value : String(value).split(",");
     const zuids = list.map((z) => String(z).trim()).filter(Boolean);
-    const bad = zuids.filter((z) => !z.startsWith(ZUID_LISTS[t]));
-    if (bad.length) return [null, `${at}: ${t} takes ${ZUID_LISTS[t]}… ZUIDs, got ${bad.join(", ")}`];
+    // A media field also takes an external https URL (stored as-is;
+    // getMediaURL / getImage hand it back unchanged; tested 2026-12-07 with an MP4).
+    const ok = (z) => z.startsWith(ZUID_LISTS[t]) || ((t === "images" || t === "files") && /^https:\/\//.test(z));
+    const bad = zuids.filter((z) => !ok(z));
+    if (bad.length) return [null, `${at}: ${t} takes ${ZUID_LISTS[t]}… ZUIDs${t === "images" || t === "files" ? " or https:// URLs" : ""}, got ${bad.join(", ")}`];
     if (t === "one_to_one" && zuids.length > 1) return [null, `${at}: one_to_one takes a single ZUID`];
     return [zuids.join(","), null];
   }

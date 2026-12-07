@@ -21,11 +21,15 @@
     alignment: item.alignment,
     height: item.height,
     videoUrl: item.video_url,
+    imageOverlay: item.image_overlay,
     // media fields ship as ZUIDs inside toJson(), so resolve each one here
     badgeIcon: "{{!this.badge_icon.getImage(96)}}".trim(),
     imageDesktop: "{{!this.hero_image_desktop.getImage(1600)}}".trim(),
     imageMobile: "{{!this.hero_image_mobile.getImage(900)}}".trim(),
-    imageAlt: "{{!this.hero_image_desktop.getImageTitle()}}".trim()
+    imageAlt: "{{!this.hero_image_desktop.getImageTitle()}}".trim(),
+    // QA 2525: silent background b-roll (Media uploads)
+    bgVideo: krocEventImage("{{!this.background_video.getMediaURL()}}"),
+    bgVideoMobile: krocEventImage("{{!this.background_video_mobile.getMediaURL()}}")
   };
 
   ReactDOM.createRoot(document.getElementById("kroc-hero-{{this.zuid}}")).render(

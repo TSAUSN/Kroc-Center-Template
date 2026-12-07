@@ -8,25 +8,37 @@ function DonationBlock(props) {
   const bg =
     variant === "navy" ? "bg-secondary" : variant === "dark" ? "bg-[#1c1b1f]" : "bg-primary";
 
+  // QA 2531 (Erin): one column on desktop too: the text runs the full width
+  // and the buttons sit underneath (the old 3fr/2fr split left a gap beside
+  // the buttons). Optional background photo under a black 55% scrim, which
+  // keeps the white text readable on any photo.
+  const image = /^https?:\/\//.test(String(d.image || "")) ? d.image : "";
   return (
     <div
       className={cx(
-        "grid grid-cols-1 items-center gap-6 overflow-hidden rounded-card p-8 text-content-ondark lg:grid-cols-[3fr_2fr] lg:gap-8 lg:p-12",
+        "relative grid grid-cols-1 gap-[18px] overflow-hidden rounded-card px-6 py-[30px] text-content-ondark lg:gap-7 lg:p-12",
         bg
       )}
     >
-      <div>
-        <h2 className="mb-2.5 text-[32px] leading-[1.15] tracking-[-0.01em] lg:text-[48px]">
+      {image && (
+        <React.Fragment>
+          <img src={image} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <div className="absolute inset-0 bg-black/55"></div>
+        </React.Fragment>
+      )}
+      <div className="relative">
+        <h2 className="mb-2.5 text-[27px] leading-[1.12] tracking-[-0.01em] lg:text-[48px] lg:leading-[1.15]">
           {d.title}
         </h2>
-        {d.body && <p className="max-w-[540px] text-body-lg opacity-90">{d.body}</p>}
+        {d.body && <p className="text-[15px] leading-[1.6] opacity-90 lg:text-body-lg">{d.body}</p>}
       </div>
-      <div className="flex flex-wrap gap-3">
-        <a href={d.primaryUrl || "#"} className="btn btn-light">
+      {/* mobile: full-width stacked buttons (Figma mobile 6.17) */}
+      <div className="relative grid gap-2 lg:flex lg:flex-wrap lg:gap-3">
+        <a href={krocExternalUrl(d.primaryUrl) || "#"} className="btn btn-light">
           {d.primaryCta || "Donate Now"}
         </a>
         {d.secondaryCta && (
-          <a href={d.secondaryUrl || "#"} className="btn btn-outline-light">
+          <a href={krocExternalUrl(d.secondaryUrl) || "#"} className="btn btn-outline-light">
             {d.secondaryCta}
           </a>
         )}

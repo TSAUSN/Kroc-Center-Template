@@ -1,2 +1,60 @@
-(** default code https://zesty.org/services/web-engine/introduction-to-parsley/parsley-autolayout **)
-{{this.autolayout()}}
+(**
+  Volunteer Opportunities Index — [volunteer_opportunities_page] (Figma 6.13:
+  desktop 97:1713, mobile 663:2786). The hero, Highlight and Why Volunteer cards
+  come from this item's own fields; Volunteer With Us lists every current
+  opportunity (printed through views/datasets/volunteer-opportunity.json).
+  The gallery and stories below are this page's Freestyle blocks (autolayout);
+  with no layout saved the call prints raw fields, which the wrapper hides.
+**)
+<section class="mx-4 mt-6" id="kroc-volunteer-index"></section>
+
+<div class="[&>.pal-container]:hidden">{{ this.autolayout(auto) }}</div>
+
+<script type="text/babel" data-presets="react">
+(() => {
+  const hero = {
+    eyebrow: "{{!this.hero_eyebrow.escapeForJs()}}".trim(),
+    heading: "{{!this.hero_title.escapeForJs()}}".trim() || "Volunteer",
+    subheading: "{{!this.hero_subtitle.escapeForJs()}}".trim(),
+    media: "image",
+    height: "standard",
+    alignment: "left",
+    artworkMode: "{{!this.artwork_mode}}",
+    imageDesktop: krocEventImage("{{!this.hero_image.getImage(1600)}}"),
+    imageMobile: krocEventImage("{{!this.hero_image_mobile.getImage(900)}}"),
+    imageAlt: "",
+    primaryCtaLabel: "{{!this.hero_cta_1_label.escapeForJs()}}".trim(),
+    primaryCtaUrl: "{{!this.hero_cta_1_url.escapeForJs()}}".trim(),
+    secondaryCtaLabel: "{{!this.hero_cta_2_label.escapeForJs()}}".trim(),
+    secondaryCtaUrl: "{{!this.hero_cta_2_url.escapeForJs()}}".trim()
+  };
+  const highlight = {
+    title: "{{!this.highlight_title.escapeForJs()}}".trim(),
+    body: "{{!this.highlight_body.escapeForJs()}}",
+    image: krocEventImage("{{!this.highlight_image.getImage(1000)}}"),
+    ctaLabel: "{{!this.highlight_cta_label.escapeForJs()}}".trim(),
+    ctaUrl: krocExternalUrl("{{!this.highlight_cta_url.escapeForJs()}}".trim())
+  };
+  const why = {
+    title: "{{!this.why_volunteer_title.escapeForJs()}}".trim(),
+    body: "{{!this.why_volunteer_body.escapeForJs()}}",
+    image: krocEventImage("{{!this.why_volunteer_image.getImage(1000)}}")
+  };
+  const opportunities = [
+    {{each volunteer_opportunities as vo sort by vo.start_date asc}}
+    {
+      thumb: "{{!vo.hero_image_thumbnail.getImage(800)}}",
+      hero: "{{!vo.hero_image.getImage(800)}}",
+      url: "{{vo.getUrl()}}",
+      item: {{ include /datasets/volunteer-opportunity.json }}
+    },
+    {{end-each}}
+    null
+  ].filter(Boolean);
+  const data = { hero: hero, highlight: highlight, why: why, opportunities: opportunities };
+
+  ReactDOM.createRoot(document.getElementById("kroc-volunteer-index")).render(
+    <VolunteerIndex data={data} />
+  );
+})();
+</script>

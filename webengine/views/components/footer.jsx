@@ -3,11 +3,11 @@ const SA_MISSION =
 
 const FOOTER_LINKS = []
   .concat({{ globals.footer_links }})
-  .map((l) => ({ label: l.site_name, href: l.site_url }));
+  .map((l) => ({ label: l.site_name, href: krocSocialUrl(l.site_url) }));
 
 const TERRITORY_LINKS = []
   .concat({{ globals.territory_links }})
-  .map((l) => ({ label: l.territory_name, href: l.territory_url }));
+  .map((l) => ({ label: l.territory_name, href: krocSocialUrl(l.territory_url) }));
 
 const AFFILIATE_DEFAULTS = [
   { label: "KrocCenters.org", href: "#" },
@@ -18,11 +18,11 @@ const AFFILIATE_DEFAULTS = [
 
 const QUICK_LINK_DEFAULTS = [
   { label: "Home", href: "/" },
-  { label: "Ways To Give", href: "#" },
-  { label: "About Us", href: "#" },
-  { label: "Careers", href: "#" },
-  { label: "Classes", href: "#" },
-  { label: "Volunteer", href: "#" },
+  { label: "Ways To Give", href: "/give/" },
+  { label: "About Us", href: "/about-us/" },
+  { label: "Careers", href: "/careers/" },
+  { label: "Classes", href: "/categories-page/" },
+  { label: "Volunteer", href: "/volunteer/" },
   { label: "Accessibility", href: "#" }
 ];
 
@@ -108,7 +108,7 @@ function SiteFooter() {
               </p>
             </div>
             <a
-              href={f.newsletterUrl || "#"}
+              href={f.newsletterUrl ? krocSocialUrl(f.newsletterUrl) : "#"}
               className="btn btn-primary flex-none whitespace-nowrap"
             >
               Sign Up for Updates <Icon className="h-[15px] w-[15px]" id="#i-arrowur" />

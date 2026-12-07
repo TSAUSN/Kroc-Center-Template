@@ -10,13 +10,30 @@ const SOCIAL_ICONS = {
   youtube: "#i-yt"
 };
 
+// A handle typed without a protocol ("facebook.com/krocphoenix") would resolve
+// against the current page (/about-us/facebook.com), so a bare domain gets
+// https://. Inline, not krocExternalUrl: catalog.jsx has not loaded yet here.
+const krocSocialUrl = (v) => {
+  const s = String(v || "").trim();
+  if (!s) {
+    return "#";
+  }
+  return /^[a-z][a-z0-9+.-]*:|^\/|^#/i.test(s) ? s : "https://" + s.replace(/^\/+/, "");
+};
+
 const SOCIAL_LINKS = [].concat({{ globals.social_handles }}).map((s) => ({
   label: s.platform,
-  href: s.platform_url || "#",
+  href: krocSocialUrl(s.platform_url),
   icon: SOCIAL_ICONS[(s.platform || "").toLowerCase()] || "#i-arrowur"
 }));
 
 const CURRENT_PATH = window.location.pathname;
+
+// A section head above a block (Leadership, Explore, FAQs, galleries): the
+// mobile design's 22px t-h2 below `lg`, the desktop heading-md above it, with
+// the design's line heights.
+const KROC_SECTION_HEAD =
+  "mb-3.5 text-[22px] leading-[1.2] text-content lg:mb-[18px] lg:text-heading-md lg:leading-[1.25]";
 
 const cx = (...parts) => parts.filter(Boolean).join(" ");
 const isActive = (href) => href !== "#" && href === CURRENT_PATH;

@@ -1,2 +1,49 @@
-(** default code https://zesty.org/services/web-engine/introduction-to-parsley/parsley-autolayout **)
-{{this.autolayout()}}
+(**
+  Events Root — [events_page] (Figma 6.10: desktop 94:1357, mobile 148:1097).
+  The hero is the shared HeroBlock (hero.jsx) fed from this item's own fields,
+  with the social row on, as designed. Below it EventsList gets every event,
+  printed through views/datasets/event.json (not toJson: see that file), and
+  splits them into Upcoming and Past on the visitor's clock.
+  No autolayout call: nothing in the design is a drag-in block, and the call
+  would print this item's fields.
+**)
+<section class="mx-4 mt-6" id="kroc-events-hero"></section>
+
+<section class="mx-4 mt-8 lg:mt-10" id="kroc-events-list"></section>
+
+<script type="text/babel" data-presets="react">
+(() => {
+  const hero = {
+    heading: "{{!this.header_title.escapeForJs()}}".trim() || "Events",
+    subheading: "{{!this.subheader.escapeForJs()}}".trim(),
+    media: "image",
+    height: "standard",
+    alignment: "left",
+    showSocialLinks: "1",
+    artworkMode: "{{!this.artwork_mode}}",
+    imageDesktop: "{{!this.hero_image.getImage(1600)}}".trim(),
+    imageMobile: "{{!this.hero_image_mobile.getImage(900)}}".trim(),
+    imageAlt: ""
+  };
+  const events = [
+    {{each events as ev sort by ev.start_datetime asc}}
+    {
+      item: {{ include /datasets/event.json }},
+      thumb: "{{!ev.hero_image_thumbnail.getImage(800)}}",
+      hero: "{{!ev.hero_image.getImage(800)}}",
+      url: "{{ev.getUrl()}}"
+    },
+    {{end-each}}
+    null
+  ]
+    .filter(Boolean)
+    .map(krocEventFromItem);
+
+  ReactDOM.createRoot(document.getElementById("kroc-events-hero")).render(
+    <HeroBlock data={hero} />
+  );
+  ReactDOM.createRoot(document.getElementById("kroc-events-list")).render(
+    <EventsList events={events} />
+  );
+})();
+</script>

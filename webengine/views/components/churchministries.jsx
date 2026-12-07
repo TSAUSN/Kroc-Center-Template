@@ -28,7 +28,45 @@
 // When is plain text on purpose -- the values are recurrences ("3rd Sunday ·
 // 4-6:30 PM"), which no Date type can hold.
 //
+// QA 2452 (Erin): links in a description, and a setting to flip the Prayer
+// Request to the other side. The description stays plain text (a repeater
+// sub-field's type can't change), so links use a small syntax:
+// [link text](https://address), and any bare http(s) address links itself.
+// prayer_request_side: "left" puts the card first (left on desktop, above the
+// list on mobile); empty/"right" is the original order.
+//
 // Loads after featuredpages.jsx (krocSortRows, krocExternalUrl).
+
+// Plain text -> text and <a> nodes; never injects HTML.
+const KROC_LINK_RE = /\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s)]+)/g;
+function KrocLinkedText(props) {
+  const s = String(props.text || "");
+  const out = [];
+  let last = 0;
+  let m;
+  KROC_LINK_RE.lastIndex = 0;
+  while ((m = KROC_LINK_RE.exec(s))) {
+    if (m.index > last) {
+      out.push(s.slice(last, m.index));
+    }
+    const href = krocExternalUrl(m[2] || m[3]);
+    out.push(
+      <a
+        key={m.index}
+        href={href}
+        className="text-secondary underline decoration-primary underline-offset-2"
+      >
+        {m[1] || m[3]}
+      </a>
+    );
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) {
+    out.push(s.slice(last));
+  }
+  return out;
+}
+
 function ChurchMinistries(props) {
   const d = props.data || {};
   const text = (v) => String(v == null ? "" : v).trim();
@@ -81,7 +119,7 @@ function ChurchMinistries(props) {
             </div>
             {r.description && (
               <p className="text-[13px] leading-normal text-content-muted lg:text-[13.5px]">
-                {r.description}
+                <KrocLinkedText text={r.description} />
               </p>
             )}
           </div>
@@ -93,35 +131,47 @@ function ChurchMinistries(props) {
   const prayer = hasPrayer && (
     <div>
       {prayerHeading && <h3 className={cx("hidden lg:block", sectionHead)}>{prayerHeading}</h3>}
-      <div className="rounded-card bg-secondary px-6 py-[30px] text-content-ondark lg:px-[34px] lg:py-8">
-        {prayerHeading && (
-          <h3 className="mb-2.5 text-[22px] leading-[1.2] lg:hidden">{prayerHeading}</h3>
+      <div className="overflow-hidden rounded-card bg-secondary text-content-ondark">
+        {/* QA 2453: optional photo across the top of the card, edge to edge */}
+        {!!d.prayerImage && (
+          <img src={d.prayerImage} alt="" className="block aspect-[2/1] w-full object-cover" />
         )}
-        {prayerBody && (
-          <p
-            className={cx(
-              "whitespace-pre-line text-[13px] leading-[1.6] text-white/90",
-              "lg:text-[15px] lg:text-white/88",
-              prayerCta ? "mb-4 lg:mb-5" : ""
-            )}
-          >
-            {prayerBody}
-          </p>
-        )}
-        {prayerCta && (
-          <a href={prayerUrl || undefined} className="btn btn-light btn-block lg:w-auto">
-            {prayerCta}
-          </a>
-        )}
+        <div className="px-6 py-[30px] lg:px-[34px] lg:py-8">
+          {prayerHeading && (
+            <h3 className="mb-2.5 text-[22px] leading-[1.2] lg:hidden">{prayerHeading}</h3>
+          )}
+          {prayerBody && (
+            <p
+              className={cx(
+                "whitespace-pre-line text-[13px] leading-[1.6] text-white/90",
+                "lg:text-[15px] lg:text-white/88",
+                prayerCta ? "mb-4 lg:mb-5" : ""
+              )}
+            >
+              {prayerBody}
+            </p>
+          )}
+          {prayerCta && (
+            <a href={prayerUrl || undefined} className="btn btn-light btn-block lg:w-auto">
+              {prayerCta}
+            </a>
+          )}
+        </div>
       </div>
     </div>
   );
 
   if (hasList && hasPrayer) {
+    const prayerFirst = text(d.prayerSide).toLowerCase() === "left";
     return (
-      <div className="grid grid-cols-1 gap-9 lg:grid-cols-[7fr_5fr] lg:items-start lg:gap-6">
-        {list}
-        {prayer}
+      <div
+        className={cx(
+          "grid grid-cols-1 gap-9 lg:items-start lg:gap-6",
+          prayerFirst ? "lg:grid-cols-[5fr_7fr]" : "lg:grid-cols-[7fr_5fr]"
+        )}
+      >
+        {prayerFirst ? prayer : list}
+        {prayerFirst ? list : prayer}
       </div>
     );
   }

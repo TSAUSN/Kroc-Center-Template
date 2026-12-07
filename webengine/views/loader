@@ -9,9 +9,16 @@
 
 <div id="root"></div>
 
-<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin="anonymous"></script>
-<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin="anonymous"></script>
-<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
+<!-- the header menu saved by the Navigation Editor, printed raw as inert JSON; header.jsx reads
+     its text. A JS-string print broke on a typed double quote (AGENTS.md section 3, Escaping). -->
+<script type="application/json" id="kroc-saved-menu">{{each nav_editor as nav}}{{!nav.menu_json}}{{end-each}}</script>
+
+<!-- pinned with integrity hashes: the Navigation Editor page runs under this loader with the
+     visitor's Zesty session readable, so a tampered CDN file must not run. Changing a version
+     means recomputing its hash (openssl dgst -sha384 -binary | openssl base64 -A). -->
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
 <script type="text/babel" data-presets="react" src="/components/shared.jsx"></script>
 <script type="text/babel" data-presets="react" src="/components/alert.jsx"></script>
@@ -68,6 +75,11 @@
 <script type="text/babel" data-presets="react" src="/components/quote.jsx"></script>
 <script type="text/babel" data-presets="react" src="/components/mapblock.jsx"></script>
 <script type="text/babel" data-presets="react" src="/components/serviceband.jsx"></script>
+<script type="text/babel" data-presets="react" src="/components/events.jsx"></script>
+<script type="text/babel" data-presets="react" src="/components/featuredcards.jsx"></script>
+<script type="text/babel" data-presets="react" src="/components/featuredprograms.jsx"></script>
+<script type="text/babel" data-presets="react" src="/components/volunteers.jsx"></script>
+<script type="text/babel" data-presets="react" src="/components/forms.jsx"></script>
 
 
 <script type="text/babel" data-presets="react">
@@ -110,13 +122,21 @@ function CurrentView() {
 // Parsley conditional because equality inside a Parsley if-tag is unverified
 // here — every conditional in this repo tests truthiness only.
 //
+// A page view can also ask for it itself: an element carrying the
+// data-kroc-chromeless attribute anywhere in its body (the Navigation Editor
+// does). That follows the model's view, so it holds on every center whatever
+// the page's ZUID or URL there.
+//
 // NEVER write a Parsley tag inside a comment in a view. Parsley parses
 // comments too: an earlier version of this note spelled out a literal if-tag
 // and took every page on the instance down with a WebEngine Parsley error.
 const KROC_CHROMELESS_PAGES = ["7-bcd1dfbfcc-jrj0vm"]; // Blocks Catalog
 const KROC_NO_CHROME =
   KROC_CHROMELESS_PAGES.indexOf("{{!page.zuid}}".trim()) !== -1 ||
-  window.location.pathname.indexOf("/blocks-catalog-page") === 0;
+  window.location.pathname.indexOf("/blocks-catalog-page") === 0 ||
+  Boolean(
+    document.getElementById("kroc-current-view").content.querySelector("[data-kroc-chromeless]")
+  );
 
 function App() {
   return (

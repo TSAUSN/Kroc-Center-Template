@@ -204,7 +204,7 @@ function ShareLinks(props) {
 
   return (
     <div className="flex items-center gap-3.5 text-[13px] text-content-muted">
-      <span>{copied ? "Link copied" : "Share"}</span>
+      <span>{copied ? "Link copied" : props.label || "Share"}</span>
       {links.map((l) => (
         <a
           key={l[0]}

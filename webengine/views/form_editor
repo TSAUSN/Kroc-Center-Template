@@ -1,0 +1,2255 @@
+<!--
+  Form Editor page (model form_editor): builds the forms of the Custom Forms
+  block. Each form is a custom_forms variant: its fields and layout are saved
+  as JSON in form_json (shape: components/forms.jsx), its texts in the
+  variant's own fields. Editors still place a form on a page in Freestyle, by
+  picking its variant in the Custom Forms block.
+  Sign-in, API calls and UI pieces: components/admintools.jsx, included below
+  (the same as the Navigation Editor); the guided tour: components/formtour.jsx. Save writes a new version of the
+  variant (stage shows it), Publish takes it to the live site.
+  data-kroc-chromeless: the loader leaves out the site header and footer.
+-->
+<div id="kroc-form-editor" data-kroc-chromeless></div>
+
+<script type="text/babel" data-presets="react">
+(() => {
+  // Shared sign-in, API calls and UI pieces (zfetch, loadSession, Card, …).
+  {{ include /components/admintools.jsx }}
+  // The guided tour (KrocTour + its steps), played the first time a form opens.
+  {{ include /components/formtour.jsx }}
+
+  const FORM_MODEL = "custom_forms";
+  const TYPES = [
+    { type: "text", label: "Short text" },
+    { type: "email", label: "Email" },
+    { type: "phone", label: "Phone" },
+    { type: "number", label: "Number" },
+    { type: "date", label: "Date" },
+    { type: "time", label: "Time" },
+    { type: "textarea", label: "Long text" },
+    { type: "select", label: "Dropdown" },
+    { type: "radio", label: "Choose one" },
+    { type: "checkboxes", label: "Choose several" },
+    { type: "checkbox", label: "Checkbox" },
+    { type: "heading", label: "Section heading" },
+    { type: "paragraph", label: "Paragraph" },
+    { type: "hidden", label: "Hidden value" }
+  ];
+  const typeLabel = (t) => (TYPES.find((x) => x.type === t) || { label: t }).label;
+  const CHOICE = ["select", "radio", "checkboxes"];
+  const CONTENT = ["heading", "paragraph"];
+  const BUILD = "build";
+  const EMBED = "embed";
+  const HAS_PLACEHOLDER = ["text", "email", "phone", "number", "textarea", "select"];
+  const SHOW_MESSAGE = "Show Message";
+  const REDIRECT = "Redirect to URL";
+  const STARTER = [
+    { label: "First name", type: "text", required: true },
+    { label: "Last name", type: "text", required: true },
+    { label: "Email", type: "email", required: true },
+    { label: "Message", type: "textarea" }
+  ];
+
+  // ── The form as the editor holds it ────────────────────────────────────
+  let nextId = 1;
+  function field(x) {
+    const f = x || {};
+    const type = TYPES.some((t) => t.type === f.type) ? f.type : "text";
+    const label = String(f.label || "");
+    const name = String(f.name || "");
+    return {
+      _id: nextId++,
+      type,
+      label,
+      name,
+      _nameAuto: !name || name === krocFormSlug(label),
+      placeholder: String(f.placeholder || ""),
+      help: String(f.help || ""),
+      text: String(f.text || ""),
+      required: krocFormYes(f.required),
+      value: String(f.value == null ? "" : f.value),
+      param: String(f.param || ""),
+      optionsText: (Array.isArray(f.options) ? f.options : String(f.options || "").split(/\r?\n/))
+        .map((o) => String(o).trim())
+        .filter(Boolean)
+        .join("\n")
+    };
+  }
+  const row = (columns) => ({ _id: nextId++, columns: columns.map((c) => c.map(field)) });
+
+  // A new field of this type, with something to show.
+  function newField(type) {
+    const f = field({ type, label: typeLabel(type) });
+    if (type === "checkbox") {
+      f.label = "I agree to the terms";
+    } else if (type === "paragraph") {
+      f.text = "A short note for people filling in the form.";
+    } else if (CHOICE.includes(type)) {
+      f.optionsText = "Option 1\nOption 2";
+    } else if (type === "hidden") {
+      f.label = "Source";
+      f.value = "Website";
+    }
+    f._nameAuto = true;
+    return f;
+  }
+
+  const nameOf = (f) => (CONTENT.includes(f.type) ? "" : krocFormSlug(f._nameAuto ? f.label : f.name));
+  const optionsOf = (f) => f.optionsText.split(/\r?\n/).map((o) => o.trim()).filter(Boolean);
+  const allFields = (rows) => rows.flatMap((r) => r.columns.flat());
+
+  // One field as saved (and as KrocFormField draws it).
+  function fieldJson(f) {
+            const o = { type: f.type };
+            if (f.type === "paragraph") {
+              o.text = f.text.trim();
+              return o;
+            }
+            o.label = f.label.trim();
+            if (f.type === "heading") {
+              return o;
+            }
+            o.name = nameOf(f);
+            if (f.type === "hidden") {
+              if (f.value.trim()) {
+                o.value = f.value.trim();
+              }
+              if (f.param.trim()) {
+                o.param = f.param.trim();
+              }
+              return o;
+            }
+            if (HAS_PLACEHOLDER.includes(f.type) && f.placeholder.trim()) {
+              o.placeholder = f.placeholder.trim();
+            }
+            if (f.help.trim()) {
+              o.help = f.help.trim();
+            }
+            if (f.required) {
+              o.required = true;
+            }
+            if (CHOICE.includes(f.type)) {
+              o.options = optionsOf(f);
+            }
+            return o;
+  }
+
+  // What gets saved (form_json); the shape is documented in components/forms.jsx.
+  // Rows left with no field are dropped.
+  function toJson(rows) {
+    return {
+      version: 1,
+      rows: rows
+        .filter((r) => r.columns.some((c) => c.length))
+        .map((r) => ({ columns: r.columns.map((c) => c.map(fieldJson)) }))
+    };
+  }
+
+  // The whole form_json: the rows, plus where an embedded form comes from. An
+  // embedded form keeps its rows, so switching back to Built restores them.
+  function formJson(form) {
+    const o = toJson(form.rows);
+    if (form.mode === EMBED) {
+      const e = krocFormEmbedSrc(form.embedUrl);
+      o.mode = EMBED;
+      o.embed = { url: e.src || form.embedUrl.trim() };
+      if (parseInt(form.embedHeight, 10) > 0) {
+        o.embed.height = parseInt(form.embedHeight, 10);
+      }
+    }
+    return o;
+  }
+
+  function rowsFromJson(o) {
+    return (Array.isArray(o && o.rows) ? o.rows : []).map((r) => {
+      const cols = Array.isArray(r && r.columns) && r.columns.length ? r.columns.slice(0, 2) : [[]];
+      return row(cols.map((c) => (Array.isArray(c) ? c : [])));
+    });
+  }
+
+  function formFromItem(item) {
+    const d = item.data || {};
+    let rows = [];
+    let note = null;
+    let o = null;
+    if (String(d.form_json || "").trim()) {
+      try {
+        o = JSON.parse(d.form_json);
+        rows = rowsFromJson(o);
+      } catch (e) {
+        note = { tone: "error", text: "This form’s saved layout couldn’t be read, so it opened empty. Saving replaces what is stored." };
+      }
+    }
+    return {
+      title: String((item.web && item.web.metaTitle) || "").trim(),
+      formName: String(d.form_name || "").trim(),
+      heading: String(d.heading || ""),
+      intro: String(d.intro || ""),
+      submitLabel: String(d.submit_label || ""),
+      behavior: /redirect/i.test(String(d.post_submit_behavior || "")) ? REDIRECT : SHOW_MESSAGE,
+      successMessage: String(d.success_message || ""),
+      redirectUrl: String(d.redirect_url || ""),
+      emailTo: String(d.email_recipients || ""),
+      mode: o && o.mode === EMBED ? EMBED : BUILD,
+      embedUrl: String((o && o.embed && o.embed.url) || ""),
+      embedHeight: String((o && o.embed && o.embed.height) || ""),
+      rows,
+      note
+    };
+  }
+
+  // Submissions are filed in Leads under the Form Name; empty = the form's name.
+  const leadsName = (form) => form.formName.trim() || form.title.trim();
+
+  // Everything Save writes, as one string, to tell whether anything changed.
+  const snapshot = (form) =>
+    JSON.stringify([form.title.trim(), leadsName(form), form.heading, form.intro, form.submitLabel, form.behavior, form.successMessage, form.redirectUrl, form.emailTo.trim(), formJson(form)]);
+
+  function problems(form) {
+    const out = [];
+    if (!form.title.trim()) {
+      out.push("The form needs a name.");
+    }
+    if (form.mode === EMBED) {
+      const e = krocFormEmbedSrc(form.embedUrl);
+      if (!e.src) {
+        out.push(e.error ? e.error + " (Embedded form)" : "Paste the embedded form’s link or embed code.");
+      }
+      return out;
+    }
+    const all = allFields(form.rows);
+    const inputs = all.filter((f) => !CONTENT.includes(f.type));
+    if (!inputs.length) {
+      out.push("Add at least one field.");
+    }
+    if (all.some((f) => (f.type === "paragraph" ? !f.text.trim() : !f.label.trim()))) {
+      out.push("Every field needs a label (a paragraph needs its text).");
+    }
+    if (inputs.some((f) => CHOICE.includes(f.type) && !optionsOf(f).length)) {
+      out.push("Dropdown and choice fields need at least one option.");
+    }
+    const names = inputs.map(nameOf);
+    const dup = names.filter((n, i) => names.indexOf(n) !== i);
+    if (dup.length) {
+      out.push("Two fields are stored as “" + dup[0] + "”: change a label or a stored name.");
+    }
+    if (form.behavior === REDIRECT && !form.redirectUrl.trim()) {
+      out.push("Add the address to go to after sending, or show a message instead.");
+    }
+    const notEmail = form.emailTo.split(/[\s,;]+/).filter((x) => x && !krocFormEmails(x).length);
+    if (notEmail.length) {
+      out.push("“" + notEmail[0] + "” isn’t an email address (Email submissions to).");
+    }
+    return out;
+  }
+
+  // Where a field is: { r, c, i }.
+  function locate(rows, id) {
+    for (let r = 0; r < rows.length; r++) {
+      for (let c = 0; c < rows[r].columns.length; c++) {
+        const i = rows[r].columns[c].findIndex((f) => f._id === id);
+        if (i !== -1) {
+          return { r, c, i };
+        }
+      }
+    }
+    return null;
+  }
+  const cloneRows = (rows) => rows.map((r) => Object.assign({}, r, { columns: r.columns.map((c) => c.slice()) }));
+
+  // The Manager's screenshot URL shape; the blocks catalog reads the variant ZUID from it.
+  const screenshotUrl = (zuid, version) =>
+    "https://storage.googleapis.com/zesty-prod-instance-screenshots/" + hostHash() + "-dev.webengine.zesty.io" +
+    "!-!block!" + FORM_MODEL + ".html!variant=" + zuid + "&version=" + version + "&_bypassError=true&preview=global_1280_720.png";
+
+  // ── Canvas pieces ──────────────────────────────────────────────────────
+  // The Build canvas draws each field with the visitors' own KrocFormField, so
+  // building and previewing are one view; the field's inputs are made inert
+  // and the block around it takes the clicks and drags.
+  const GLYPH = { hidden: "◌", text: "Aa", number: "123", time: "◷", textarea: "¶", select: "▾", radio: "◉", checkboxes: "☑", heading: "H", paragraph: "≡" };
+  const SPRITE = { email: "#i-mail", phone: "#i-phone", date: "#i-cal", checkbox: "#i-check" };
+  const GROUPS = [
+    { label: "Fields", types: ["text", "email", "phone", "number", "date", "time", "textarea"] },
+    { label: "Choices", types: ["select", "radio", "checkboxes", "checkbox"] },
+    { label: "Content", types: ["heading", "paragraph"] },
+    { label: "Not shown", types: ["hidden"] }
+  ];
+
+  // A hidden value on the canvas: visitors never see it, the editor does.
+  function HiddenChip({ j }) {
+    return (
+      <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-dashed border-[#b9c0cb] bg-[#f7f8fa] px-3 py-2 text-[12.5px] text-content-muted">
+        <span className="font-bold text-content">Hidden</span>
+        <span>{j.label}</span>
+        <span className="font-mono text-[12px]">= {j.param ? "?" + j.param + " from the page address, else " : ""}“{j.value || ""}”</span>
+      </p>
+    );
+  }
+
+  function TypeIcon({ type, className }) {
+    return (
+      <span className={cx("flex h-7 w-7 flex-none items-center justify-center rounded-md bg-[#eef3fb] text-[11.5px] font-bold text-secondary", className)} aria-hidden="true">
+        {SPRITE[type] ? <Icon className="h-3.5 w-3.5" id={SPRITE[type]} /> : GLYPH[type] || "?"}
+      </span>
+    );
+  }
+
+  // Which half of the element the pointer is over.
+  const half = (e) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return e.clientY < box.top + box.height / 2 ? "before" : "after";
+  };
+  const startDrag = (e, drag, what, setDragging) => {
+    drag.current = what;
+    e.dataTransfer.effectAllowed = what.kind === "new" ? "copy" : "move";
+    e.dataTransfer.setData("text/plain", "");
+    setDragging(true);
+    e.stopPropagation();
+  };
+
+  const miniBtn =
+    "flex h-7 items-center gap-1 rounded-full bg-surface px-2.5 text-[12px] font-semibold text-content shadow-[0_2px_8px_rgba(0,0,0,0.14)] hover:bg-[#eef3fb] hover:text-secondary";
+
+  function Palette({ onAdd, drag, setDragging }) {
+    return (
+      <Card className="p-3">
+        <p className="mb-2.5 px-1 text-[12px] leading-snug text-content-muted">Drag onto the form, or click to add below the selected field.</p>
+        <div className="space-y-3">
+          {GROUPS.map((g) => (
+            <div key={g.label}>
+              <h3 className="mb-1.5 px-1 text-[11px] font-bold tracking-[0.06em] text-content-muted uppercase">{g.label}</h3>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-1">
+                {g.types.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    draggable
+                    onDragStart={(e) => startDrag(e, drag, { kind: "new", type: t }, setDragging)}
+                    onDragEnd={() => {
+                      drag.current = null;
+                      setDragging(false);
+                    }}
+                    onClick={() => onAdd(t)}
+                    className="flex cursor-grab items-center gap-2.5 rounded-[10px] border border-[#e3e3e8] bg-surface px-2 py-1.5 text-left text-[13px] font-semibold text-content transition hover:border-secondary hover:text-secondary active:cursor-grabbing"
+                  >
+                    <TypeIcon type={t} />
+                    {typeLabel(t)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+    );
+  }
+
+  function FieldBlock({ f, selected, onSelect, drag, setDragging, onDropAt, onDuplicate, onRemove }) {
+    const [over, setOver] = React.useState(null);
+    const inner = React.useRef(null);
+    React.useEffect(() => {
+      // keeps the drawn inputs out of the tab order and away from clicks
+      if (inner.current) {
+        inner.current.setAttribute("inert", "");
+      }
+    }, []);
+    const empty = f.type === "paragraph" ? !f.text.trim() : !f.label.trim();
+    const name = f.type === "paragraph" ? "paragraph" : f.label.trim() || typeLabel(f.type);
+    const accepts = () => drag.current && drag.current.kind !== "row";
+    return (
+      <div
+        draggable
+        onDragStart={(e) => startDrag(e, drag, { kind: "field", id: f._id }, setDragging)}
+        onDragEnd={() => {
+          drag.current = null;
+          setDragging(false);
+        }}
+        onDragOver={(e) => {
+          if (accepts()) {
+            e.preventDefault();
+            e.stopPropagation();
+            const h = half(e);
+            if (h !== over) {
+              setOver(h);
+            }
+          }
+        }}
+        onDragLeave={() => setOver(null)}
+        onDrop={(e) => {
+          if (accepts()) {
+            e.preventDefault();
+            e.stopPropagation();
+            const h = half(e);
+            setOver(null);
+            onDropAt(h === "after" ? 1 : 0);
+          }
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect();
+        }}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            onSelect();
+          }
+        }}
+        role="button"
+        tabIndex={0}
+        aria-pressed={!!selected}
+        aria-label={"Edit " + name}
+        className={cx(
+          "group/field relative -mx-3 cursor-pointer rounded-xl px-3 pt-2.5 pb-px outline-none focus-visible:ring-2 focus-visible:ring-secondary",
+          selected ? "bg-[#f3f7fc] ring-2 ring-secondary" : "hover:bg-[#f7f8fa] hover:ring-1 hover:ring-[#d5dbe5]"
+        )}
+      >
+        {over && <span className={cx("pointer-events-none absolute right-3 left-3 z-10 h-[3px] rounded-full bg-primary", over === "before" ? "-top-[2px]" : "-bottom-[2px]")} />}
+        <span className={cx("absolute top-3 left-0.5 cursor-grab text-[13px] leading-none tracking-[-2px] text-content-muted", selected ? "opacity-100" : "opacity-0 group-hover/field:opacity-100")} aria-hidden="true" title="Drag to move">⋮⋮</span>
+        {selected && (
+          <span className="absolute -top-3.5 right-2 z-20 flex gap-1.5">
+            <button type="button" className={miniBtn} onClick={(e) => { e.stopPropagation(); onDuplicate(); }}>Duplicate</button>
+            <button type="button" className={cx(miniBtn, "hover:bg-[#ffebeb] hover:text-primary-hover")} onClick={(e) => { e.stopPropagation(); onRemove(); }}>Remove</button>
+          </span>
+        )}
+        <div ref={inner} className="pointer-events-none select-none">
+          {empty ? (
+            <p className="mb-3 rounded-lg border border-dashed border-[#c9c9d1] px-4 py-3 text-[13px] text-content-muted italic">
+              {typeLabel(f.type)} with no {f.type === "paragraph" ? "text" : "label"} yet
+            </p>
+          ) : f.type === "hidden" ? (
+            <HiddenChip j={fieldJson(f)} />
+          ) : (
+            <KrocFormField field={fieldJson(f)} />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // An empty column: somewhere to drop the first field.
+  function ColumnDrop({ drag, onDropAt }) {
+    const [over, setOver] = React.useState(false);
+    return (
+      <div
+        onDragOver={(e) => {
+          if (drag.current && drag.current.kind !== "row") {
+            e.preventDefault();
+            e.stopPropagation();
+            setOver(true);
+          }
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          if (drag.current && drag.current.kind !== "row") {
+            e.preventDefault();
+            e.stopPropagation();
+            setOver(false);
+            onDropAt();
+          }
+        }}
+        className={cx(
+          "mt-2.5 mb-3 flex min-h-[72px] items-center justify-center rounded-xl border-2 border-dashed px-3 text-center text-[12.5px]",
+          over ? "border-primary bg-[#fff2f2] text-primary-hover" : "border-[#d5d5dc] text-content-muted"
+        )}
+      >
+        Drop a field here
+      </div>
+    );
+  }
+
+  function RowBlock({ r, drag, setDragging, onRowDrop, onRowDrag, onColumns, onRemove, onAddBelow, moving, children }) {
+    const [over, setOver] = React.useState(null);
+    const two = r.columns.length > 1;
+    const rowBtn = "flex h-6 w-6 items-center justify-center rounded-md text-[11px] font-bold text-content-muted hover:bg-surface-muted hover:text-content";
+    return (
+      <div
+        data-tour-row
+        onDragOver={(e) => {
+          if (drag.current && drag.current.kind === "row") {
+            e.preventDefault();
+            const h = half(e);
+            if (h !== over) {
+              setOver(h);
+            }
+          }
+        }}
+        onDragLeave={() => setOver(null)}
+        onDrop={(e) => {
+          if (drag.current && drag.current.kind === "row") {
+            e.preventDefault();
+            const h = half(e);
+            setOver(null);
+            onRowDrop(h === "after" ? 1 : 0);
+          }
+        }}
+        data-kroc-row=""
+        className={cx("group/row relative", moving && "opacity-40")}
+      >
+        {over && <span className={cx("pointer-events-none absolute right-0 left-0 z-10 h-[3px] rounded-full bg-secondary", over === "before" ? "-top-1" : "-bottom-1")} />}
+        <div className="absolute top-2 -left-11 z-10 flex flex-col items-center gap-0.5 rounded-lg bg-surface p-0.5 opacity-0 shadow-[0_2px_10px_rgba(0,0,0,0.12)] transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
+          <span
+            draggable
+            onDragStart={(e) => {
+              // Drag the whole row's picture, held where the pointer took it.
+              const row = e.currentTarget.closest("[data-kroc-row]");
+              const frame = row && row.lastElementChild;
+              if (frame && e.dataTransfer.setDragImage) {
+                // the picture is taken when this handler returns: show the dashed box for it
+                frame.style.borderColor = "#b9c0cb";
+                requestAnimationFrame(() => {
+                  frame.style.borderColor = "";
+                });
+                const box = frame.getBoundingClientRect();
+                e.dataTransfer.setDragImage(frame, Math.max(0, e.clientX - box.left), Math.max(0, e.clientY - box.top));
+              }
+              startDrag(e, drag, onRowDrag(), setDragging);
+            }}
+            onDragEnd={() => {
+              drag.current = null;
+              setDragging(false);
+            }}
+            className={cx(rowBtn, "cursor-grab tracking-[-2px]")}
+            title="Drag to move the row"
+          >
+            ⋮⋮
+          </span>
+          <button type="button" className={cx(rowBtn, !two && "bg-[#eef3fb] text-secondary")} aria-pressed={!two} title="One column" onClick={() => onColumns(1)}>1</button>
+          <button type="button" className={cx(rowBtn, two && "bg-[#eef3fb] text-secondary")} aria-pressed={two} title="Two columns" onClick={() => onColumns(2)}>2</button>
+          <button type="button" className={cx(rowBtn, "hover:bg-[#ffebeb] hover:text-primary-hover")} title="Remove the row" aria-label="Remove the row" onClick={onRemove}>
+            <Icon className="h-3 w-3" id="#i-close" />
+          </button>
+        </div>
+        {!drag.current && (
+          <div className="absolute -bottom-3 left-1/2 z-20 flex -translate-x-1/2 gap-1 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
+            <button type="button" className={miniBtn} title="Add a row under this one" onClick={() => onAddBelow(1)}>+ Row</button>
+            <button type="button" className={miniBtn} title="Add a two-column row under this one" onClick={() => onAddBelow(2)}>+ Two columns</button>
+          </div>
+        )}
+        {/* the row's box: dashed on hover, and the picture a dragged row carries */}
+        <div className="-mx-4 -my-1.5 rounded-xl border border-dashed border-transparent bg-surface px-[15px] py-[5px] group-hover/row:border-[#cfd4dc]">
+          <div className={cx("grid gap-x-3 lg:gap-x-6", two && "sm:grid-cols-2")}>{children}</div>
+        </div>
+      </div>
+    );
+  }
+
+  // Under the last row: buttons to add a row, or a drop target while dragging.
+  function NewRowZone({ drag, dragging, onDropAt, onAddRow }) {
+    const [over, setOver] = React.useState(false);
+    if (!dragging) {
+      return (
+        <div className="mt-6 mb-5 flex flex-wrap items-center gap-2 text-[12.5px]">
+          <button type="button" className="rounded-full border border-dashed border-[#c9c9d1] px-3 py-1 font-semibold text-content-muted hover:border-secondary hover:text-secondary" onClick={() => onAddRow(1)}>+ Row</button>
+          <button type="button" className="rounded-full border border-dashed border-[#c9c9d1] px-3 py-1 font-semibold text-content-muted hover:border-secondary hover:text-secondary" onClick={() => onAddRow(2)}>+ Two-column row</button>
+        </div>
+      );
+    }
+    const fieldDrag = drag.current && drag.current.kind !== "row";
+    return (
+      <div
+        onDragOver={(e) => {
+          if (fieldDrag) {
+            e.preventDefault();
+            setOver(true);
+          }
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          if (fieldDrag) {
+            e.preventDefault();
+            setOver(false);
+            onDropAt();
+          }
+        }}
+        className={cx(
+          "mt-2 mb-5 flex min-h-[56px] items-center justify-center rounded-xl border-2 border-dashed text-[12.5px]",
+          !fieldDrag ? "invisible" : over ? "border-primary bg-[#fff2f2] text-primary-hover" : "border-[#d5d5dc] text-content-muted"
+        )}
+      >
+        Drop here for a new row
+      </div>
+    );
+  }
+
+  // ── Settings panels ────────────────────────────────────────────────────
+  const sectionHead = "mb-3 text-[11px] font-bold tracking-[0.06em] text-content-muted uppercase";
+
+  function PanelHead({ icon, kicker, title, onClose }) {
+    return (
+      <div className="flex items-center gap-3 border-b border-[#eceef2] px-5 py-3.5">
+        {icon}
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold tracking-[0.06em] text-content-muted uppercase">{kicker}</p>
+          <h2 className="truncate text-[16px] font-bold leading-tight">{title}</h2>
+        </div>
+        {onClose && (
+          <button type="button" className="ml-auto flex h-8 w-8 flex-none items-center justify-center rounded-full text-content-muted hover:bg-surface-muted" aria-label="Back to the form settings" title="Back to the form settings (Esc)" onClick={onClose}>
+            <Icon className="h-3.5 w-3.5" id="#i-close" />
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // ── Settings for the selected field ───────────────────────────────────
+  function FieldPanel({ f, onChange, onRemove, onDuplicate, onClose, names, autoFocus }) {
+    const content = CONTENT.includes(f.type);
+    const hidden = f.type === "hidden";
+    const name = nameOf(f);
+    const clash = !content && name && names.filter((n) => n === name).length > 1;
+    const first = React.useRef(null);
+    React.useEffect(() => {
+      if (autoFocus && first.current) {
+        first.current.focus();
+        first.current.select();
+      }
+    }, [autoFocus]);
+    return (
+      <Card className="overflow-hidden p-0">
+        <PanelHead icon={<TypeIcon type={f.type} className="h-9 w-9 text-[13px]" />} kicker="Field" title={typeLabel(f.type)} onClose={onClose} />
+        <div className="space-y-4 px-5 py-5">
+          {f.type === "paragraph" ? (
+            <Field label="Text">
+              <textarea ref={first} className={inputCls} rows={4} value={f.text} onChange={(e) => onChange({ text: e.target.value })} />
+            </Field>
+          ) : (
+            <Field label={f.type === "heading" ? "Heading" : f.type === "checkbox" ? "Text beside the box" : "Label"} hint={hidden ? "Not shown to visitors: the column title in Submissions." : undefined}>
+              <input ref={first} className={inputCls} value={f.label} onChange={(e) => onChange({ label: e.target.value })} />
+            </Field>
+          )}
+          {CHOICE.includes(f.type) && (
+            <Field label="Options" hint="One per line, in the order they show.">
+              <textarea className={inputCls} rows={5} value={f.optionsText} onChange={(e) => onChange({ optionsText: e.target.value })} />
+            </Field>
+          )}
+          {HAS_PLACEHOLDER.includes(f.type) && (
+            <Field label={f.type === "select" ? "Prompt" : "Placeholder"} hint={f.type === "select" ? "Shown before a choice. Empty: “Select an option”." : "Grey example text in the empty box."}>
+              <input className={inputCls} value={f.placeholder} onChange={(e) => onChange({ placeholder: e.target.value })} />
+            </Field>
+          )}
+          {hidden && (
+            <Field label="Value" hint="Sent with every entry.">
+              <input className={inputCls} value={f.value} onChange={(e) => onChange({ value: e.target.value })} />
+            </Field>
+          )}
+          {hidden && (
+            <Field label="Or take it from the page address" hint="A query parameter, such as utm_source: a visitor arriving at …?utm_source=newsletter sends “newsletter”. Without one in the address, the value above is sent.">
+              <input className={cx(inputCls, "font-mono text-[13px]")} placeholder="utm_source" value={f.param} onChange={(e) => onChange({ param: e.target.value.replace(/[^A-Za-z0-9_.-]/g, "") })} />
+            </Field>
+          )}
+          {!content && !hidden && (
+            <Field label="Help text" hint="Optional, under the field.">
+              <input className={inputCls} value={f.help} onChange={(e) => onChange({ help: e.target.value })} />
+            </Field>
+          )}
+          {!content && !hidden && (
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[10px] bg-surface-muted px-3 py-2.5 text-[14px] font-semibold">
+              Required
+              <input type="checkbox" className="h-4 w-4 accent-secondary" checked={f.required} onChange={(e) => onChange({ required: e.target.checked })} />
+            </label>
+          )}
+          <Field label="Type">
+            <select className={inputCls} value={f.type} onChange={(e) => onChange({ type: e.target.value })}>
+              {GROUPS.map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.types.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </Field>
+          {!content && (
+            <details className="group/adv rounded-[10px] border border-[#eceef2] px-3 py-2" open={!!clash || !f._nameAuto}>
+              <summary className="cursor-pointer text-[13px] font-semibold text-content-muted">Advanced: stored as <span className="font-mono text-[12px]">{name || "—"}</span></summary>
+              <div className="mt-3">
+                <Field label="Stored as" hint={f._nameAuto ? "Made from the label. Answers are saved under this name; changing it later starts a new column in the submissions." : "Set by hand: the label no longer changes it."}>
+                  <div className="flex gap-2">
+                    <input className={cx(inputCls, "font-mono text-[13px]")} value={f._nameAuto ? name : f.name} onChange={(e) => onChange({ name: e.target.value, _nameAuto: false })} />
+                    {!f._nameAuto && <button type="button" className={neutralBtn} onClick={() => onChange({ name: "", _nameAuto: true })}>Reset</button>}
+                  </div>
+                  {clash && <span className="mt-1 block text-[12.5px] text-primary-hover">Another field is stored under the same name.</span>}
+                </Field>
+              </div>
+            </details>
+          )}
+        </div>
+        <div className="flex items-center gap-2 border-t border-[#eceef2] px-5 py-3">
+          <button type="button" className={neutralBtn} onClick={onDuplicate}>Duplicate</button>
+          <button type="button" className="ml-auto text-[13px] font-semibold text-primary-hover underline" onClick={onRemove}>Remove field</button>
+        </div>
+        <p className="px-5 pb-4 text-[12px] text-content-muted">Tip: drag the field on the form to move it, or press Alt + ↑ / ↓.</p>
+      </Card>
+    );
+  }
+
+  // ── An embedded form's settings ───────────────────────────────────────
+  function EmbedSettings({ form, onChange, reg }) {
+    const e = krocFormEmbedSrc(form.embedUrl);
+    // A pasted embed code becomes the address it holds (and its height).
+    const take = (v) => {
+      const p = krocFormEmbedSrc(v);
+      onChange(p.src && /</.test(v) ? { embedUrl: p.src, embedHeight: form.embedHeight || p.height || "" } : { embedUrl: v });
+    };
+    return (
+      <section className="space-y-4">
+        <h3 className={sectionHead}>Embedded form</h3>
+        <Field label="Form’s link or embed code" hint="From the form service’s Share or Embed options: a link, iframe code, or Wufoo’s embed code.">
+          <textarea ref={reg("embedUrl")} className={cx(inputCls, "font-mono text-[12.5px]")} rows={3} placeholder="https://yourname.wufoo.com/forms/…" value={form.embedUrl} onChange={(ev) => take(ev.target.value)} />
+          {e.src ? (
+            <span className="mt-1 block text-[12.5px] text-success">Showing the {e.service} form.</span>
+          ) : (
+            e.error && <span className="mt-1 block text-[12.5px] text-primary-hover">{e.error}</span>
+          )}
+        </Field>
+        <Field label="Height in pixels" hint={e.src && /^(Wufoo|Jotform)$/.test(e.service) ? e.service + " forms fit their height by themselves; this is the height before they load." : "Empty: 800. Make it tall enough that the form doesn’t scroll inside its frame."}>
+          <input className={inputCls} inputMode="numeric" placeholder="800" value={form.embedHeight} onChange={(ev) => onChange({ embedHeight: ev.target.value.replace(/[^0-9]/g, "").slice(0, 5) })} />
+        </Field>
+        <p className="rounded-[10px] bg-surface-muted px-3 py-2.5 text-[12.5px] leading-[1.5] text-content-muted">
+          Entries, emails and file uploads are handled by {e.src ? e.service : "the form service"}, not by this site: they don’t reach the Leads app. The fields built here are kept; switch back to <b>Built here</b> to use them.
+        </p>
+      </section>
+    );
+  }
+
+  // ── Settings for the whole form ───────────────────────────────────────
+  function FormPanel({ form, onChange, hasLeads, focus, pages }) {
+    const [target, setTarget] = React.useState(() => (/^(https?:)?\/\//i.test(form.redirectUrl.trim()) ? "url" : "page"));
+    const filedChanged = form._loadedLeadsName && leadsName(form) !== form._loadedLeadsName;
+    const refs = React.useRef({});
+    const reg = (k) => (el) => {
+      refs.current[k] = el;
+    };
+    React.useEffect(() => {
+      const el = focus && refs.current[focus.split(":")[0]];
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    }, [focus]);
+    return (
+      <Card className="overflow-hidden p-0">
+        <PanelHead icon={<TypeIcon type="paragraph" className="h-9 w-9 text-[13px]" />} kicker="Form settings" title={form.title.trim() || "Untitled form"} />
+        <div className="space-y-6 px-5 py-5">
+          <section className="space-y-4">
+            <h3 className={sectionHead}>On the page</h3>
+            <Field label="Name" hint="What editors pick in the Custom Forms block.">
+              <input ref={reg("title")} className={inputCls} value={form.title} onChange={(e) => onChange({ title: e.target.value })} />
+            </Field>
+            <Field label="Heading" hint="Optional, above the form.">
+              <input ref={reg("heading")} className={inputCls} value={form.heading} onChange={(e) => onChange({ heading: e.target.value })} />
+            </Field>
+            <Field label="Introduction" hint="Optional, at the top of the form.">
+              <textarea ref={reg("intro")} className={inputCls} rows={3} value={form.intro} onChange={(e) => onChange({ intro: e.target.value })} />
+            </Field>
+            {form.mode !== EMBED && (
+              <Field label="Button label" hint="Empty: “Submit”.">
+                <input ref={reg("submitLabel")} className={inputCls} value={form.submitLabel} placeholder="Submit" onChange={(e) => onChange({ submitLabel: e.target.value })} />
+              </Field>
+            )}
+          </section>
+          {form.mode === EMBED ? (
+            <EmbedSettings form={form} onChange={onChange} reg={reg} />
+          ) : (
+          <React.Fragment>
+          <section className="space-y-4">
+            <h3 className={sectionHead}>After sending</h3>
+            <div className="flex rounded-full bg-surface-muted p-1" role="radiogroup" aria-label="After sending">
+              {[[SHOW_MESSAGE, "Show a message"], [REDIRECT, "Go to a page"]].map(([v, l]) => (
+                <button key={v} type="button" role="radio" aria-checked={form.behavior === v} className={cx("flex-1 rounded-full px-3 py-1.5 text-[13px] font-semibold", form.behavior === v ? "bg-surface text-content shadow-sm" : "text-content-muted")} onClick={() => onChange({ behavior: v })}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            {form.behavior === REDIRECT ? (
+              <Field label="Go to">
+                <div className="mb-2 inline-flex rounded-full bg-surface-muted p-1 text-[13px]">
+                  {[["page", "A page on this site"], ["url", "Custom URL"]].map(([k, l]) => (
+                    <button key={k} type="button" className={cx("rounded-full px-3 py-1", target === k ? "bg-surface font-semibold shadow-sm" : "text-content-muted")} onClick={() => setTarget(k)}>{l}</button>
+                  ))}
+                </div>
+                {target === "page" ? (
+                  <PagePicker
+                    pages={pages}
+                    value={form.redirectUrl.trim()}
+                    missing={"“" + form.redirectUrl.trim() + "” isn’t a page on this site. Pick one, or use Custom URL."}
+                    onPick={(pg) => onChange({ redirectUrl: pg.path })}
+                  />
+                ) : (
+                  <input className={inputCls} placeholder="https://… or /path/" value={form.redirectUrl} onChange={(e) => onChange({ redirectUrl: e.target.value })} />
+                )}
+              </Field>
+            ) : (
+              <Field label="Message" hint="Empty: “Thank you! We received your submission and will be in touch.”">
+                <textarea className={inputCls} rows={2} value={form.successMessage} onChange={(e) => onChange({ successMessage: e.target.value })} />
+              </Field>
+            )}
+          </section>
+          <section className="space-y-4">
+            <h3 className={sectionHead}>Submissions</h3>
+            <Field label="Email each one to" hint="Separate several addresses with commas. Empty: submissions are only stored.">
+              <textarea className={inputCls} rows={2} value={form.emailTo} placeholder="name@example.org, other@example.org" onChange={(e) => onChange({ emailTo: e.target.value })} />
+            </Field>
+            <Field label="File them under" hint="Their name in the Manager’s Leads app. Empty: the form’s name.">
+              <input className={inputCls} value={form.formName} placeholder={form.title} onChange={(e) => onChange({ formName: e.target.value })} />
+              {filedChanged && hasLeads && (
+                <span className="mt-1 block text-[12.5px] text-primary-hover">
+                  Earlier submissions stay under “{form._loadedLeadsName}”; new ones are filed separately.
+                </span>
+              )}
+            </Field>
+          </section>
+          </React.Fragment>
+          )}
+        </div>
+      </Card>
+    );
+  }
+
+  // ── Submissions (the Manager's Leads app) ─────────────────────────────
+  // ── History: Zesty keeps every save as a numbered version ────────────
+  // A field is matched across versions by its stored name (headings and
+  // paragraphs by their text), so a renamed label reads as "changed".
+  function keyedFields(form) {
+    const seen = {};
+    const out = [];
+    form.rows.forEach((r, ri) =>
+      r.columns.forEach((col, ci) =>
+        col.forEach((f) => {
+          const j = fieldJson(f);
+          let k = j.name ? "n:" + j.name : j.type + ":" + (j.label || j.text || "");
+          seen[k] = (seen[k] || 0) + 1;
+          if (seen[k] > 1) {
+            k += "#" + seen[k];
+          }
+          out.push({ key: k, f, j, at: ri + "." + (r.columns.length > 1 ? ci : 0) });
+        })
+      )
+    );
+    return out;
+  }
+  const fieldName = (j) => j.label || (j.text ? j.text.slice(0, 40) + (j.text.length > 40 ? "…" : "") : typeLabel(j.type));
+  const shown = (v) => {
+    const t = String(v == null ? "" : v).trim();
+    return t ? "“" + (t.length > 70 ? t.slice(0, 70) + "…" : t) + "”" : "(empty)";
+  };
+
+  // A form's settings as the panel names them; `fallback` is what an empty one means.
+  const settingsOf = (f) => (f.mode === EMBED ? [
+    { label: "Name", value: f.title },
+    { label: "Heading", value: f.heading },
+    { label: "Introduction", value: f.intro },
+    { label: "Form", value: "Embedded" },
+    { label: "Embedded from", value: krocFormEmbedSrc(f.embedUrl).src || f.embedUrl },
+    { label: "Height", value: f.embedHeight, fallback: "800" }
+  ] : [
+    { label: "Name", value: f.title },
+    { label: "Heading", value: f.heading },
+    { label: "Introduction", value: f.intro },
+    { label: "Form", value: "Built here" },
+    { label: "Button label", value: f.submitLabel, fallback: "Submit" },
+    { label: "After sending", value: f.behavior === REDIRECT ? "Go to " + (f.redirectUrl.trim() || "(no page picked)") : "Show a message" },
+    f.behavior === REDIRECT
+      ? { label: "Go to", value: f.redirectUrl }
+      : { label: "Message", value: f.successMessage, fallback: "Thank you! We received your submission and will be in touch." },
+    { label: "Email each one to", value: krocFormEmails(f.emailTo).join(", "), fallback: "nobody (only stored)" },
+    { label: "File them under", value: leadsName(f) }
+  ]).map((x) => Object.assign(x, { value: String(x.value || "").trim() }));
+
+  // What changed from `a` (older) to `b` (newer).
+  function diffForms(a, b) {
+    const before = Object.fromEntries(settingsOf(a).map((x) => [x.label, x]));
+    const settings = settingsOf(b)
+      .filter((x) => x.label !== "Go to" && x.label !== "Message" ? true : before[x.label])
+      .filter((x) => ((before[x.label] || {}).value || x.fallback || "") !== (x.value || x.fallback || ""))
+      .map((x) => ({ label: x.label, from: shown((before[x.label] || {}).value), to: shown(x.value) }));
+
+    const A = keyedFields(a);
+    const B = keyedFields(b);
+    const inA = Object.fromEntries(A.map((x) => [x.key, x]));
+    const inB = Object.fromEntries(B.map((x) => [x.key, x]));
+    // order of the fields both versions have; the longest shared run stays put
+    const ca = A.filter((x) => inB[x.key]).map((x) => x.key);
+    const cb = B.filter((x) => inA[x.key]).map((x) => x.key);
+    const L = ca.map(() => cb.map(() => 0));
+    for (let i = ca.length - 1; i >= 0; i--) {
+      for (let k = cb.length - 1; k >= 0; k--) {
+        L[i][k] = ca[i] === cb[k] ? 1 + ((L[i + 1] || [])[k + 1] || 0) : Math.max((L[i + 1] || [])[k] || 0, L[i][k + 1] || 0);
+      }
+    }
+    const stay = {};
+    for (let i = 0, k = 0; i < ca.length && k < cb.length; ) {
+      if (ca[i] === cb[k]) {
+        stay[ca[i]] = true;
+        i++;
+        k++;
+      } else if (((L[i + 1] || [])[k] || 0) >= (L[i][k + 1] || 0)) {
+        i++;
+      } else {
+        k++;
+      }
+    }
+    const props = [
+      ["label", "label", (j) => j.label],
+      ["text", "text", (j) => j.text],
+      ["type", "type", (j) => typeLabel(j.type)],
+      ["required", "required", (j) => (j.required ? "required" : "optional")],
+      ["placeholder", "placeholder", (j) => j.placeholder],
+      ["help", "help text", (j) => j.help],
+      ["options", "options", (j) => (j.options || []).join(", ")],
+      ["value", "value", (j) => j.value],
+      ["param", "page-address parameter", (j) => j.param]
+    ];
+    const marks = {}; // on b's fields
+    const marksA = {}; // on a's fields: what b no longer has, or has changed
+    const fields = [];
+    B.forEach((x) => {
+      const old = inA[x.key];
+      if (!old) {
+        marks[x.f._id] = "added";
+        fields.push({ kind: "added", text: "Added " + shown(fieldName(x.j)) + " (" + typeLabel(x.j.type) + ")" });
+        return;
+      }
+      const what = props
+        .filter(([, , get]) => String(get(old.j) || "") !== String(get(x.j) || ""))
+        .map(([, label, get]) => (label === "required" ? "now " + get(x.j) : label + " " + shown(get(old.j)) + " → " + shown(get(x.j))));
+      const moved = !stay[x.key] || old.at.split(".")[1] !== x.at.split(".")[1];
+      if (what.length) {
+        marks[x.f._id] = "changed";
+        marksA[old.f._id] = "changed";
+        fields.push({ kind: "changed", text: "Changed " + shown(fieldName(x.j)) + ": " + what.join("; ") + (moved ? "; moved" : "") });
+      } else if (moved) {
+        marks[x.f._id] = "moved";
+        marksA[old.f._id] = "moved";
+        fields.push({ kind: "moved", text: "Moved " + shown(fieldName(x.j)) });
+      }
+    });
+    A.filter((x) => !inB[x.key]).forEach((x) => (marksA[x.f._id] = "removed"));
+    A.filter((x) => !inB[x.key]).forEach((x) => fields.push({ kind: "removed", text: "Removed " + shown(fieldName(x.j)) + " (" + typeLabel(x.j.type) + ")" }));
+    return { settings, fields, marks, marksA, count: settings.length + fields.length };
+  }
+
+  const MARK = {
+    added: ["New", "bg-[#eefaf5] ring-2 ring-[#12825F]", "bg-[#12825F] text-white"],
+    changed: ["Changed", "bg-[#fff6e8] ring-2 ring-[#d98a1c]", "bg-[#a15c00] text-white"],
+    moved: ["Moved", "bg-[#f3f7fc] ring-1 ring-[#8aa4cc]", "bg-secondary text-white"],
+    removed: ["Removed", "bg-[#fff0f0] ring-2 ring-[#c5000e]", "bg-[#c5000e] text-white"],
+    gone: ["Not in the latest", "bg-[#fff0f0] ring-2 ring-[#c5000e]", "bg-[#c5000e] text-white"]
+  };
+  const CHANGE_DOT = { added: "bg-[#12825F]", changed: "bg-[#d98a1c]", moved: "bg-secondary", removed: "bg-primary-hover" };
+
+  function InertField({ j }) {
+    const ref = React.useRef(null);
+    React.useEffect(() => {
+      if (ref.current) {
+        ref.current.setAttribute("inert", "");
+      }
+    }, []);
+    return (
+      <div ref={ref} className="pointer-events-none select-none">
+        {j.type === "hidden" ? <HiddenChip j={j} /> : <KrocFormField field={j} />}
+      </div>
+    );
+  }
+
+  // A saved version, drawn as visitors would have seen it, changes marked.
+  // `changed`: labels of the settings that differ (Heading, Introduction, Button label), marked in place.
+  function VersionForm({ form, marks, compact, changed }) {
+    const hit = (label) => (changed || []).includes(label);
+    const hl = "-mx-2 rounded-lg bg-[#fff6e8] px-2 ring-2 ring-[#d98a1c]";
+    return (
+      <div>
+        {form.heading.trim() ? (
+          <h2 className={cx(KROC_SECTION_HEAD, hit("Heading") && hl)}>{form.heading}</h2>
+        ) : (
+          hit("Heading") && <p className={cx("mb-3 text-[13px] text-content-muted italic", hl)}>No heading</p>
+        )}
+        <div className={cx("rounded-[20px] bg-surface p-[22px] shadow-[0_6px_24px_rgba(0,0,0,0.06)]", !compact && "lg:px-12 lg:py-10")}>
+          {form.intro.trim() ? (
+            <p className={cx("mb-6 max-w-[820px] whitespace-pre-line text-[13px] leading-[1.6] text-content-muted lg:text-[14.5px]", hit("Introduction") && hl)}>{form.intro}</p>
+          ) : (
+            hit("Introduction") && <p className={cx("mb-6 text-[13px] text-content-muted italic", hl)}>No introduction</p>
+          )}
+          {form.mode === EMBED && (
+            <p className={cx("rounded-xl border-2 border-dashed border-[#c9c9d1] px-4 py-6 text-center text-[13px] text-content-muted", (hit("Form") || hit("Embedded from")) && hl)}>
+              Embedded form: <span className="break-all font-mono text-[12px]">{krocFormEmbedSrc(form.embedUrl).src || form.embedUrl || "(no address)"}</span>
+            </p>
+          )}
+          {form.mode !== EMBED && form.rows.map((r) => (
+            <div key={r._id} className={cx("grid gap-x-3 lg:gap-x-6", r.columns.length > 1 && "sm:grid-cols-2")}>
+              {r.columns.map((col, ci) => (
+                <div key={ci} className="min-w-0">
+                  {col.map((f) => {
+                    const m = MARK[marks[f._id]];
+                    return (
+                      <div key={f._id} className={cx("relative -mx-3 mb-1 rounded-xl px-3 pt-2.5 pb-px", m && m[1])}>
+                        {m && <span className={cx("absolute -top-2.5 right-2 rounded-full px-2 py-0.5 text-[11px] font-bold", m[2])}>{m[0]}</span>}
+                        <InertField j={fieldJson(f)} />
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          ))}
+          {form.mode !== EMBED && <span className={cx("btn btn-primary pointer-events-none mt-2", hit("Button label") && "ring-4 ring-[#d98a1c] ring-offset-2")}>{form.submitLabel.trim() || "Submit"}</span>}
+        </div>
+      </div>
+    );
+  }
+
+  // The version's form settings, each as it was then; changed ones show the earlier value.
+  function VersionSettings({ form, changes, title }) {
+    const changed = Object.fromEntries((changes || []).map((c) => [c.label, c]));
+    return (
+      <Card className="p-0">
+        <h3 className="border-b border-[#eceef2] px-5 py-3 text-[11px] font-bold tracking-[0.06em] text-content-muted uppercase">{title}</h3>
+        <dl className="divide-y divide-[#f0f0f3]">
+          {settingsOf(form).map((x) => {
+            const c = changed[x.label];
+            return (
+              <div key={x.label} className={cx("px-5 py-2.5 text-[13px]", c && "bg-[#fff6e8]")}>
+                <dt className="flex items-center gap-2 font-semibold">
+                  {x.label}
+                  {c && <span className="rounded-full bg-[#a15c00] px-2 py-0.5 text-[11px] font-bold text-white">Changed</span>}
+                </dt>
+                <dd className="mt-0.5 break-words whitespace-pre-line text-content">
+                  {x.value || <span className="text-content-muted">{x.fallback ? "Empty: " + x.fallback : "Empty"}</span>}
+                </dd>
+                {c && <dd className="mt-0.5 text-[12px] text-content-muted">Was {c.from}</dd>}
+              </div>
+            );
+          })}
+        </dl>
+      </Card>
+    );
+  }
+
+  // Two versions' settings side by side; differing rows highlighted.
+  function SettingsCompare({ older, newer, olderTitle, newerTitle }) {
+    const a = Object.fromEntries(settingsOf(older).map((x) => [x.label, x]));
+    const b = Object.fromEntries(settingsOf(newer).map((x) => [x.label, x]));
+    const labels = [];
+    settingsOf(older).concat(settingsOf(newer)).forEach((x) => {
+      if (!labels.includes(x.label)) {
+        labels.push(x.label);
+      }
+    });
+    const cell = (x) =>
+      !x ? (
+        <span className="text-content-muted">—</span>
+      ) : x.value ? (
+        x.value
+      ) : (
+        <span className="text-content-muted">{x.fallback ? "Empty: " + x.fallback : "Empty"}</span>
+      );
+    const same = (l) => ((a[l] || {}).value || (a[l] || {}).fallback || "") === ((b[l] || {}).value || (b[l] || {}).fallback || "") && !!a[l] === !!b[l];
+    return (
+      <Card className="overflow-x-auto p-0">
+        <table className="w-full min-w-[560px] border-collapse text-left text-[13px]">
+          <thead>
+            <tr className="border-b border-[#eceef2] text-[11px] tracking-[0.06em] text-content-muted uppercase">
+              <th className="w-[22%] px-5 py-3 font-bold">Form settings</th>
+              <th className="px-5 py-3 font-bold">{olderTitle}</th>
+              <th className="px-5 py-3 font-bold">{newerTitle}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {labels.map((l) => {
+              const diff = !same(l);
+              return (
+                <tr key={l} className={cx("border-b border-[#f0f0f3] align-top", diff && "bg-[#fff6e8]")}>
+                  <td className="px-5 py-2.5 font-semibold">
+                    {l}
+                    {diff && <span className="ml-2 rounded-full bg-[#a15c00] px-2 py-0.5 text-[11px] font-bold text-white">Differs</span>}
+                  </td>
+                  <td className="px-5 py-2.5 break-words whitespace-pre-line">{cell(a[l])}</td>
+                  <td className="px-5 py-2.5 break-words whitespace-pre-line">{cell(b[l])}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Card>
+    );
+  }
+
+  function History({ versions, live, current, dirty, authors, onRestore, onReload, busy }) {
+    const [pick, setPick] = React.useState(dirty ? "draft" : null); // version number, or "draft"
+    const [against, setAgainst] = React.useState("previous"); // previous | latest
+    if (!versions) {
+      return <Card><p className="text-content-muted">Loading versions…</p></Card>;
+    }
+    if (versions.error) {
+      return <Card><p className="text-primary-hover">{versions.error}</p></Card>;
+    }
+    const list = versions.list; // newest first, each { version, at, by, form }
+    const latest = list[0];
+    const chosen = pick === "draft" && dirty ? "draft" : list.find((v) => v.version === pick) || latest;
+    const entry = chosen === "draft" ? { version: "draft", form: current } : chosen;
+    const idx = list.indexOf(chosen);
+    const base =
+      chosen === "draft"
+        ? latest
+        : against === "latest" && chosen !== latest
+          ? latest
+          : list[idx + 1] || null;
+    const empty = { title: "", heading: "", intro: "", submitLabel: "", behavior: SHOW_MESSAGE, successMessage: "", redirectUrl: "", emailTo: "", formName: "", mode: BUILD, embedUrl: "", embedHeight: "", rows: [] };
+    const d = entry && base
+      ? chosen !== "draft" && base === latest && chosen !== latest
+        ? diffForms(entry.form, latest.form)
+        : diffForms(base.form, entry.form)
+      : entry
+        ? diffForms(empty, entry.form)
+        : null;
+    const forward = chosen !== "draft" && base === latest && chosen !== latest; // reading "what the latest changed since this one"
+    const when = (s) => {
+      const t = new Date(s);
+      return isNaN(t) ? "" : t.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    };
+    const who = (z) => authors[z] || "Someone";
+    const tag = (txt, cls) => <span className={cx("rounded-full px-2 py-0.5 text-[11px] font-bold", cls)}>{txt}</span>;
+    const entryRow = (key, title, sub, on, tags, onClick) => (
+      <li key={key}>
+        <button type="button" onClick={onClick} className={cx("block w-full rounded-[12px] px-3 py-2.5 text-left", on ? "bg-[#eef3fb] ring-1 ring-[#c9d6ea]" : "hover:bg-surface-muted")}>
+          <span className="flex items-center gap-2">
+            <span className={cx("text-[14px] font-semibold", on && "text-secondary")}>{title}</span>
+            {tags}
+          </span>
+          <span className="mt-0.5 block text-[12px] text-content-muted">{sub}</span>
+        </button>
+      </li>
+    );
+    return (
+      <div className="grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
+        <Card className="p-3 lg:sticky lg:top-[76px]">
+          <div className="mb-2 flex items-center justify-between px-2 pt-1">
+            <h3 className="text-[11px] font-bold tracking-[0.06em] text-content-muted uppercase">Versions</h3>
+            <button type="button" className="text-[12px] font-semibold text-content-muted hover:text-secondary" onClick={onReload}>Refresh</button>
+          </div>
+          <ul className="max-h-[calc(100vh-180px)] space-y-1 overflow-y-auto">
+            {dirty && entryRow("draft", "Unsaved changes", "In the editor now, not saved", chosen === "draft", tag("Draft", "bg-[#fff6e8] text-[#a15c00]"), () => setPick("draft"))}
+            {list.map((v) =>
+              entryRow(
+                v.version,
+                "Version " + v.version,
+                when(v.at) + " · " + who(v.by),
+                chosen === v,
+                <span className="flex gap-1">
+                  {v === latest && tag("Latest", "bg-surface-muted text-content")}
+                  {v.version === live && tag("Live", "bg-[#e6f4ee] text-[#0d6b4d]")}
+                </span>,
+                () => setPick(v.version)
+              )
+            )}
+          </ul>
+        </Card>
+
+        <div className="min-w-0 space-y-4">
+          <Card>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-[20px] font-bold">{chosen === "draft" ? "Unsaved changes" : "Version " + entry.version}</h2>
+                <p className="mt-0.5 text-[13px] text-content-muted">
+                  {chosen === "draft"
+                    ? "What the editor holds now, against the latest saved version."
+                    : "Saved " + when(entry.at) + " by " + who(entry.by) + (entry.version === live ? " · live on the site" : "") + (entry === latest ? " · the latest version" : "")}
+                </p>
+              </div>
+              {chosen !== "draft" && (entry !== latest || dirty) && (
+                <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} title="Load this version into the editor as unsaved changes" onClick={() => onRestore(entry)}>
+                  {entry === latest ? "Go back to this version" : "Restore this version"}
+                </button>
+              )}
+            </div>
+            {chosen !== "draft" && entry !== latest && (
+              <div className="mt-4 inline-flex rounded-full bg-surface-muted p-1 text-[12.5px]" role="radiogroup" aria-label="Compare with">
+                {[["previous", list[idx + 1] ? "Changes in this version" : "First version"], ["latest", "Compare with the latest"]].map(([k, l]) => (
+                  <button key={k} type="button" role="radio" aria-checked={against === k} className={cx("rounded-full px-3 py-1 font-semibold", against === k ? "bg-surface shadow-sm" : "text-content-muted")} onClick={() => setAgainst(k)}>{l}</button>
+                ))}
+              </div>
+            )}
+            <div className="mt-4">
+              <p className="mb-2 text-[13px] font-semibold">
+                {!base
+                  ? "The first version of this form."
+                  : forward
+                    ? "Changed since, up to version " + latest.version + " (the latest). Restoring version " + entry.version + " undoes these:"
+                    : d.count
+                      ? d.count + (d.count === 1 ? " change" : " changes") + " since version " + base.version + ":"
+                      : "No changes to the form since version " + base.version + "."}
+              </p>
+              {base && d.count > 0 && (
+                <ul className="space-y-1.5 text-[13px]">
+                  {d.settings.map((c) => (
+                    <li key={"s" + c.label} className="flex gap-2">
+                      <span className="mt-1.5 h-2 w-2 flex-none rounded-full bg-content-muted" />
+                      <span><b>{c.label}</b>: {c.from} → {c.to}</span>
+                    </li>
+                  ))}
+                  {d.fields.map((c, i) => (
+                    <li key={"f" + i} className="flex gap-2">
+                      <span className={cx("mt-1.5 h-2 w-2 flex-none rounded-full", CHANGE_DOT[c.kind])} />
+                      <span>{c.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Card>
+          {forward ? (
+            <div className="space-y-4">
+              <div className="grid items-start gap-4 xl:grid-cols-2">
+                {[
+                  [entry, d.marksA, "Version " + entry.version, "This version: what you’d restore", "gone"],
+                  [latest, d.marks, "Version " + latest.version + " · latest", "The latest saved version", null]
+                ].map(([v, marks, title, sub, goneAs]) => (
+                  <div key={title} className="min-w-0 rounded-[24px] bg-[#e9ebef] px-3 py-5 sm:px-6">
+                    <div className="mb-4 flex items-baseline justify-between gap-2">
+                      <span className="text-[15px] font-bold">{title}</span>
+                      <span className="text-[12px] text-content-muted">{sub}</span>
+                    </div>
+                    <VersionForm
+                      compact
+                      changed={d.settings.map((c) => c.label)}
+                      form={v.form}
+                      marks={goneAs ? Object.fromEntries(Object.entries(marks).map(([k, m]) => [k, m === "removed" ? goneAs : m])) : marks}
+                    />
+                  </div>
+                ))}
+              </div>
+              <p className="text-[12.5px] text-content-muted">
+                Marked: <b className="text-[#c5000e]">Not in the latest</b> = only this version has it; <b className="text-[#0d6b4d]">New</b> = added since; <b className="text-[#a15c00]">Changed</b> / <b className="text-secondary">Moved</b> = on both, different.
+              </p>
+              <SettingsCompare older={entry.form} newer={latest.form} olderTitle={"Version " + entry.version} newerTitle={"Version " + latest.version + " · latest"} />
+            </div>
+          ) : (
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="min-w-0 rounded-[24px] bg-[#e9ebef] px-3 py-6 sm:px-8 lg:px-10 lg:py-10">
+              <p className="mb-4 text-[12.5px] text-content-muted">
+                {chosen === "draft" ? "The form with your unsaved changes" : "Version " + entry.version + ", as it looks on a page"}
+                {base && !forward && d.count > 0 ? "; marked: what changed since version " + base.version + "." : "."}
+              </p>
+              <VersionForm form={entry.form} marks={base && !forward ? d.marks : {}} changed={base && !forward ? d.settings.map((c) => c.label) : []} />
+            </div>
+            <div className="xl:sticky xl:top-[76px]">
+              <VersionSettings
+                form={entry.form}
+                changes={base && !forward ? d.settings : []}
+                title={chosen === "draft" ? "Form settings, unsaved" : "Form settings in version " + entry.version}
+              />
+            </div>
+          </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  function Submissions({ leads, form, onReload }) {
+    if (!leads) {
+      return <Card><p className="text-content-muted">Loading submissions…</p></Card>;
+    }
+    if (leads.error) {
+      return <Card><p className="text-primary-hover">{leads.error}</p></Card>;
+    }
+    const mine = leads.list
+      .filter((l) => l.form === leadsName(form))
+      .sort((a, b) => String(b.dateCreated).localeCompare(String(a.dateCreated)));
+    const known = allFields(form.rows).map(nameOf).filter(Boolean);
+    // Column titles: the field's label where the form still has it, else the stored name.
+    const titles = {};
+    allFields(form.rows).forEach((f) => {
+      const n = nameOf(f);
+      if (n && String(f.label || "").trim()) {
+        titles[n] = String(f.label).trim();
+      }
+    });
+    const title = (k) => titles[k] || k;
+    const keys = [];
+    mine.forEach((l) => Object.keys(l.formData || {}).forEach((k) => {
+      if (!keys.includes(k) && k !== "zlf" && k !== "_zesty_webhook") {
+        keys.push(k);
+      }
+    }));
+    keys.sort((a, b) => (known.indexOf(a) === -1 ? 999 : known.indexOf(a)) - (known.indexOf(b) === -1 ? 999 : known.indexOf(b)));
+    // Spreadsheet-safe: a value starting with = + - @ would run as a formula in Excel.
+    const downloadCsv = () => {
+      const cell = (v) => {
+        const t = String(v == null ? "" : v);
+        return '"' + (/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""') + '"';
+      };
+      const lines = [["Sent"].concat(keys.map(title)).map(cell).join(",")].concat(
+        mine.map((l) => [l.dateCreated].concat(keys.map((k) => (l.formData || {})[k])).map(cell).join(","))
+      );
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv" }));
+      a.download = (krocFormSlug(leadsName(form)) || "submissions") + ".csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    const when = (s) => {
+      const d = new Date(String(s).replace(" ", "T"));
+      return isNaN(d) ? s : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    };
+    const embedded = form.mode === EMBED && krocFormEmbedSrc(form.embedUrl);
+    return (
+      <Card>
+        {embedded && (
+          <p className="mb-4 rounded-[10px] bg-[#eef3fb] px-4 py-3 text-[13.5px] text-secondary">
+            This form is embedded{embedded.src ? " from " + embedded.service : ""}, so its entries are kept there, not here. {mine.length ? "The entries below were sent while it was built here." : ""}
+          </p>
+        )}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-body-md">
+            <b>{mine.length}</b> {mine.length === 1 ? "submission" : "submissions"} filed under “{leadsName(form)}”.
+          </p>
+          <span className="flex gap-2">
+            {mine.length > 0 && <button type="button" className={neutralBtn} onClick={downloadCsv}>Download CSV</button>}
+            <button type="button" className={neutralBtn} onClick={onReload}>Refresh</button>
+          </span>
+        </div>
+        {mine.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-[#e3e3e8] text-content-muted">
+                  <th className="py-2 pr-4 font-semibold">Sent</th>
+                  {keys.map((k) => <th key={k} className="py-2 pr-4 font-semibold" title={"Stored as " + k}>{title(k)}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {mine.slice(0, 100).map((l) => (
+                  <tr key={l.zuid || l.ID} className="border-b border-[#f0f0f3] align-top">
+                    <td className="py-2 pr-4 whitespace-nowrap text-content-muted">{when(l.dateCreated)}</td>
+                    {keys.map((k) => <td key={k} className="max-w-[260px] py-2 pr-4 break-words">{String((l.formData || {})[k] ?? "")}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="mt-3 text-[12.5px] text-content-muted">All entries are also in the Manager’s Leads app.</p>
+      </Card>
+    );
+  }
+
+  // ── The editor ─────────────────────────────────────────────────────────
+  function Editor({ session }) {
+    const api = "https://" + session.instance.ZUID + ".api.zesty.io/v1";
+    const [state, setState] = React.useState({ loading: true });
+    const [items, setItems] = React.useState([]);
+    const [item, setItem] = React.useState(null); // the open variant as last loaded or saved
+    const [form, setForm] = React.useState(null);
+    const [saved, setSaved] = React.useState(null); // snapshot of what is stored
+    const [live, setLive] = React.useState(null);
+    const [sel, setSel] = React.useState(null); // selected field _id
+    const [tab, setTab] = React.useState("form"); // form | submissions
+    const [mode, setMode] = React.useState("edit"); // edit | try
+    const [switcher, setSwitcher] = React.useState(false);
+    const [justAdded, setJustAdded] = React.useState(null); // a new field's _id: its panel takes focus
+    const [focus, setFocus] = React.useState(null); // a form setting to focus, "key:nonce"
+    const [undo, setUndo] = React.useState(null); // { what, before, after } after a removal
+    const [dragging, setDragging] = React.useState(false);
+    const keys = React.useRef({});
+    const [leads, setLeads] = React.useState(null);
+    const [busy, setBusy] = React.useState(null);
+    const [msg, setMsg] = React.useState(null);
+    const [conflict, setConflict] = React.useState(false);
+    const [confirmPublish, setConfirmPublish] = React.useState(false);
+    const [creating, setCreating] = React.useState(null); // name typed for a new form
+    const [previewKey, setPreviewKey] = React.useState(0);
+    const [pages, setPages] = React.useState(null); // for "go to a page"
+    const [versions, setVersions] = React.useState(null); // { list } | { error }, newest first
+    const [touring, setTouring] = React.useState(false);
+    const tourAuto = React.useRef(false);
+    const drag = React.useRef(null);
+
+    const itemsUrl = () => api + "/content/models/" + state.model.ZUID + "/items";
+    const dirty = !!form && snapshot(form) !== saved;
+    const version = item ? item.meta.version : null;
+
+    React.useEffect(() => {
+      if (!dirty) {
+        return undefined;
+      }
+      const warn = (e) => {
+        e.preventDefault();
+        e.returnValue = "";
+      };
+      window.addEventListener("beforeunload", warn);
+      return () => window.removeEventListener("beforeunload", warn);
+    }, [dirty]);
+
+    // Ctrl/Cmd+S saves; Esc leaves the selected field; Alt+Up/Down moves it.
+    React.useEffect(() => {
+      const onKey = (e) => {
+        const k = keys.current;
+        if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === "s") {
+          e.preventDefault();
+          if (k.save) {
+            k.save();
+          }
+          return;
+        }
+        const t = e.target;
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) {
+          return;
+        }
+        if (e.key === "Escape" && k.deselect) {
+          k.deselect();
+        }
+        if (k.sel && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+          e.preventDefault();
+          k.move(k.sel, e.key === "ArrowUp" ? -1 : 1);
+        }
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }, []);
+
+    React.useEffect(() => {
+      if (!undo) {
+        return undefined;
+      }
+      const t = setTimeout(() => setUndo(null), 8000);
+      return () => clearTimeout(t);
+    }, [undo]);
+
+    // The tour plays by itself the first time this browser opens a form.
+    React.useEffect(() => {
+      if (form && !tourAuto.current) {
+        tourAuto.current = true;
+        if (!krocTourSeen("form-editor")) {
+          setTouring(true);
+        }
+      }
+    }, [form]);
+
+    const sortItems = (list) => list.slice().sort((a, b) => String(a.web.metaTitle || "").localeCompare(String(b.web.metaTitle || "")));
+
+    const loadLeads = React.useCallback(() => {
+      setLeads(null);
+      zfetch(api + "/env/leads").then(
+        (list) => setLeads({ list: list || [] }),
+        (e) => setLeads({ error: "Couldn’t read submissions: " + e.message })
+      );
+    }, [api]);
+
+    // Every saved version of the open form, newest first.
+    const loadVersions = (m, zuid) => {
+      setVersions(null);
+      zfetch(api + "/content/models/" + m.ZUID + "/items/" + zuid + "/versions").then(
+        (list) =>
+          setVersions({
+            list: (list || [])
+              .map((v) => ({
+                version: v.meta.version,
+                at: (v.web && v.web.createdAt) || v.meta.updatedAt,
+                by: (v.web && v.web.createdByUserZUID) || v.meta.createdByUserZUID,
+                form: formFromItem(v)
+              }))
+              .sort((a, b) => b.version - a.version)
+          }),
+        (e) => setVersions({ error: "Couldn’t read the versions: " + e.message })
+      );
+    };
+    const authors = React.useMemo(
+      () =>
+        Object.fromEntries(
+          (session.users || []).map((u) => [u.ZUID, [u.firstName, u.lastName].filter(Boolean).join(" ").trim() || u.email || "Someone"])
+        ),
+      [session]
+    );
+
+    // An older version back in the editor, as unsaved changes; saving puts it on top.
+    const restore = (v) => {
+      if (dirty && !window.confirm("Replace your unsaved changes with version " + v.version + "?")) {
+        return;
+      }
+      // fresh field ids, so the editor never shares objects with the history view
+      const back = Object.assign({}, v.form, { rows: rowsFromJson(toJson(v.form.rows)), note: null, _loadedLeadsName: form._loadedLeadsName });
+      setForm(back);
+      setSel(null);
+      setTab("form");
+      setMode("edit");
+      setMsg({
+        tone: "ok",
+        text: "Version " + v.version + " is back in the editor. Save draft to make it the newest version (" + (item.meta.version + 1) + "), then publish to put it live. Discard to cancel."
+      });
+    };
+
+    const open = async (it, model) => {
+      const m = model || state.model;
+      setMsg(null);
+      setConflict(false);
+      setConfirmPublish(false);
+      setSel(null);
+      setTab("form");
+      setMode("edit");
+      setUndo(null);
+      setSwitcher(false);
+      const fresh = await zfetch(api + "/content/models/" + m.ZUID + "/items/" + it.meta.ZUID);
+      const f = formFromItem(fresh);
+      f._loadedLeadsName = leadsName(f);
+      setItem(fresh);
+      setForm(f);
+      // an unreadable layout opened empty: it differs from what is stored
+      setSaved(f.note ? null : snapshot(f));
+      setMsg(f.note);
+      setPreviewKey((k) => k + 1);
+      history.replaceState(null, "", location.pathname + "?form=" + fresh.meta.ZUID);
+      zfetch(api + "/content/models/" + m.ZUID + "/items/" + fresh.meta.ZUID + "/publishings")
+        .then((r) => setLive(liveVersionOf(r)), () => setLive(null));
+      loadVersions(m, fresh.meta.ZUID);
+    };
+
+    const load = React.useCallback(async () => {
+      setState({ loading: true });
+      try {
+        const models = (await session.modelsP) || [];
+        const model = models.find((m) => m.name === FORM_MODEL);
+        if (!model) {
+          throw new Error("This site has no Custom Forms block [" + FORM_MODEL + "].");
+        }
+        const [fields, list] = await Promise.all([
+          zfetch(api + "/content/models/" + model.ZUID + "/fields"),
+          zfetch(api + "/content/models/" + model.ZUID + "/items")
+        ]);
+        if (!(fields || []).some((f) => f.name === "form_json")) {
+          throw new Error("The Custom Forms block has no form_json field, so there is nowhere to save a form.");
+        }
+        setItems(sortItems(list || []));
+        setState({ loading: false, model });
+        loadPages(api, models).then(setPages, () => setPages([]));
+        loadLeads();
+        const wanted = new URLSearchParams(location.search).get("form");
+        const start = (list || []).find((it) => it.meta.ZUID === wanted);
+        if (start) {
+          await open(start, model);
+        }
+      } catch (e) {
+        setState({ loading: false, error: e });
+      }
+    }, []);
+    React.useEffect(() => {
+      load();
+    }, [load]);
+
+    const leave = () => !dirty || window.confirm("Drop the unsaved changes to this form?");
+
+    // ── field and row edits
+    const setRows = (fn) => setForm((f) => Object.assign({}, f, { rows: fn(cloneRows(f.rows)) }));
+    const patchForm = (p) => setForm((f) => Object.assign({}, f, p));
+    const patchField = (id, p) =>
+      setForm((f) => {
+        const rows = cloneRows(f.rows);
+        const at = locate(rows, id);
+        if (!at) {
+          return f;
+        }
+        const old = rows[at.r].columns[at.c][at.i];
+        const next = Object.assign({}, old, p);
+        if (p.type && CHOICE.includes(p.type) && !old.optionsText.trim()) {
+          next.optionsText = "Option 1\nOption 2";
+        }
+        rows[at.r].columns[at.c][at.i] = next;
+        return Object.assign({}, f, { rows });
+      });
+
+    // Puts a field at { r, c, i } (moving it if it is already in the form).
+    const place = (target, f) =>
+      setRows((rows) => {
+        const at = locate(rows, f._id);
+        const t = Object.assign({}, target);
+        if (at) {
+          rows[at.r].columns[at.c].splice(at.i, 1);
+          if (at.r === t.r && at.c === t.c && at.i < t.i) {
+            t.i -= 1;
+          }
+        }
+        if (t.r >= rows.length) {
+          rows.push({ _id: nextId++, columns: [[]] });
+          t.r = rows.length - 1;
+          t.c = 0;
+          t.i = 0;
+        }
+        rows[t.r].columns[t.c].splice(t.i, 0, f);
+        return rows;
+      });
+
+    const dropAt = (target) => {
+      const d = drag.current;
+      drag.current = null;
+      if (!d) {
+        return;
+      }
+      if (d.kind === "new") {
+        const f = newField(d.type);
+        place(target, f);
+        setSel(f._id);
+        setJustAdded(f._id);
+      } else {
+        const f = allFields(form.rows).find((x) => x._id === d.id);
+        if (f) {
+          place(target, f);
+        }
+      }
+    };
+
+    // Palette click: after the selected field, else in a new row at the end.
+    const addField = (type) => {
+      const f = newField(type);
+      const at = sel ? locate(form.rows, sel) : null;
+      place(at ? { r: at.r, c: at.c, i: at.i + 1 } : { r: form.rows.length, c: 0, i: 0 }, f);
+      setSel(f._id);
+      setJustAdded(f._id);
+      setMode("edit");
+    };
+
+    // A copy right after the field, with its own stored name.
+    const duplicateField = (id) => {
+      const at = locate(form.rows, id);
+      if (!at) {
+        return;
+      }
+      const src = form.rows[at.r].columns[at.c][at.i];
+      const copy = Object.assign({}, src, {
+        _id: nextId++,
+        label: src.label && !CONTENT.includes(src.type) ? src.label + " (copy)" : src.label,
+        name: "",
+        _nameAuto: true
+      });
+      place({ r: at.r, c: at.c, i: at.i + 1 }, copy);
+      setSel(copy._id);
+      setJustAdded(copy._id);
+    };
+
+    // Removals apply at once and can be undone from the toast for a few seconds.
+    const removeWithUndo = (what, mutate) => {
+      const before = form.rows;
+      const after = cloneRows(before);
+      mutate(after);
+      setForm((f) => Object.assign({}, f, { rows: after }));
+      setUndo({ what, before, after });
+      setSel(null);
+    };
+    const undoRemove = () => {
+      const u = undo;
+      setForm((f) => (u && f.rows === u.after ? Object.assign({}, f, { rows: u.before }) : f));
+      setUndo(null);
+    };
+
+    const moveField = (id, dir) =>
+      setRows((rows) => {
+        const at = locate(rows, id);
+        const col = rows[at.r].columns[at.c];
+        const to = at.i + dir;
+        if (to >= 0 && to < col.length) {
+          const [x] = col.splice(at.i, 1);
+          col.splice(to, 0, x);
+        }
+        return rows;
+      });
+
+    const removeField = (id) => {
+      const f = allFields(form.rows).find((x) => x._id === id);
+      const label = f && (f.type === "paragraph" ? "a paragraph" : "“" + (f.label.trim() || typeLabel(f.type)) + "”");
+      removeWithUndo(label || "the field", (rows) => {
+        const at = locate(rows, id);
+        if (at) {
+          rows[at.r].columns[at.c].splice(at.i, 1);
+        }
+      });
+    };
+
+    const setColumns = (r, n) =>
+      setRows((rows) => {
+        const cols = rows[r].columns;
+        rows[r] = Object.assign({}, rows[r], { columns: n === 2 ? [cols[0], cols[1] || []] : [cols[0].concat(cols[1] || [])] });
+        return rows;
+      });
+    // Moves row `from` to sit before the row now at index `to`.
+    const moveRowTo = (from, to) =>
+      setRows((rows) => {
+        if (typeof from !== "number" || from === to || from + 1 === to) {
+          return rows;
+        }
+        const [x] = rows.splice(from, 1);
+        rows.splice(from < to ? to - 1 : to, 0, x);
+        return rows;
+      });
+    const removeRow = (r) => {
+      const n = form.rows[r].columns.flat().length;
+      removeWithUndo(n ? "a row of " + n + (n === 1 ? " field" : " fields") : "an empty row", (rows) => {
+        rows.splice(r, 1);
+      });
+    };
+    // A new empty row, at the end or at `at`.
+    const addRow = (n, at) =>
+      setRows((rows) => {
+        const next = rows.slice();
+        next.splice(at == null ? next.length : at, 0, { _id: nextId++, columns: n === 2 ? [[], []] : [[]] });
+        return next;
+      });
+
+    // ── save / publish / new / duplicate
+    const dataFor = (base) =>
+      Object.assign({}, base, {
+        form_name: leadsName(form),
+        heading: form.heading.trim(),
+        intro: form.intro.trim(),
+        submit_label: form.submitLabel.trim() || "Submit",
+        post_submit_behavior: form.behavior,
+        success_message: form.successMessage.trim(),
+        redirect_url: form.redirectUrl.trim(),
+        email_recipients: krocFormEmails(form.emailTo).join(", "),
+        form_json: krocStoredJson(formJson(form))
+      });
+
+    // WebEngine emails only addresses on Settings > Contact Form > Safe Email
+    // Send To List (the email_override field is in the page source, so the list
+    // stops anyone sending the site's mail elsewhere), and only once that
+    // section has a Sending Email. Adds the form's addresses to the list; never
+    // removes any, since other forms may use them. Returns a note, or null.
+    const syncSafeEmails = async (emails) => {
+      if (!emails.length) {
+        return null;
+      }
+      const where = "Settings → Contact Form";
+      let settings;
+      try {
+        settings = await zfetch(api + "/env/settings");
+      } catch (e) {
+        return "Couldn’t read this site’s email settings (" + e.message + "). Ask an admin to add " + emails.join(", ") + " to " + where + " → Safe Email Send To List.";
+      }
+      const get = (key) => (settings || []).find((x) => x.category === "contact-form" && x.key === key);
+      const safe = get("safe_emails");
+      if (!safe) {
+        return "This site has no Safe Email Send To List setting, so the emails can’t be sent. Ask Zesty support.";
+      }
+      const have = krocFormEmails(safe.value);
+      const missing = emails.filter((x) => !have.some((h) => h.toLowerCase() === x.toLowerCase()));
+      if (missing.length) {
+        try {
+          await zfetch(api + "/env/settings/" + safe.ZUID, "PUT", {
+            category: safe.category,
+            key: safe.key,
+            keyFriendly: safe.keyFriendly,
+            dataType: safe.dataType,
+            value: have.concat(missing).join(",")
+          });
+        } catch (e) {
+          return "Emails won’t reach " + missing.join(", ") + " until an admin adds them to " + where + " → Safe Email Send To List (" + e.message + ").";
+        }
+      }
+      const sender = get("sending_email");
+      if (!sender || !String(sender.value || "").trim()) {
+        return "No emails are sent until " + where + " has a Sending Email (the From address). Ask an admin to set it.";
+      }
+      return null;
+    };
+
+    const save = async (force) => {
+      const issues = problems(form);
+      if (issues.length) {
+        setMsg({ tone: "error", text: "Fix before saving: " + issues.join(" ") });
+        return;
+      }
+      setBusy("save");
+      setMsg(null);
+      setConfirmPublish(false);
+      try {
+        const url = itemsUrl() + "/" + item.meta.ZUID;
+        const fresh = await zfetch(url);
+        if (!force && fresh.meta.version !== item.meta.version) {
+          setConflict(true);
+          return;
+        }
+        const data = dataFor(fresh.data);
+        if (!data.og_image) {
+          data.og_image = screenshotUrl(fresh.meta.ZUID, fresh.meta.version + 1);
+        }
+        // A PUT replaces the version wholesale and, without listed: true, unlists the variant.
+        await zfetch(url, "PUT", {
+          data,
+          meta: { masterZUID: fresh.meta.masterZUID, listed: true },
+          web: Object.assign({}, fresh.web, { metaTitle: form.title.trim(), canonicalTagMode: 1, sitemapPriority: -1 })
+        });
+        const after = await zfetch(url);
+        setItem(after);
+        setItems((list) => sortItems(list.map((x) => (x.meta.ZUID === after.meta.ZUID ? after : x))));
+        loadVersions(state.model, after.meta.ZUID);
+        setSaved(snapshot(form));
+        setForm((f) => Object.assign({}, f, { note: null, _loadedLeadsName: leadsName(f) }));
+        setConflict(false);
+        const emailNote = form.mode === EMBED ? null : await syncSafeEmails(krocFormEmails(form.emailTo));
+        const savedText = "Saved version " + after.meta.version + ". Stage pages that use this form show it now; publish to update the live site.";
+        setMsg(emailNote ? { tone: "error", text: savedText + " " + emailNote } : { tone: "ok", text: savedText });
+      } catch (e) {
+        setMsg({ tone: "error", text: e.message });
+      } finally {
+        setBusy(null);
+      }
+    };
+
+    const publish = async () => {
+      setBusy("publish");
+      setMsg(null);
+      setConfirmPublish(false);
+      try {
+        const url = itemsUrl() + "/" + item.meta.ZUID + "/publishings";
+        await zfetch(url, "POST", { version, publishAt: "now", unpublishAt: "never" });
+        const now = liveVersionOf(await zfetch(url));
+        setLive(now);
+        setMsg(now === version
+          ? { tone: "ok", text: "Published version " + version + ". Live pages that use this form show it now." }
+          : { tone: "error", text: "Zesty accepted the publish, but the live version reads " + (now || "none") + ". Reload to check." });
+      } catch (e) {
+        setMsg({ tone: "error", text: e.message });
+      } finally {
+        setBusy(null);
+      }
+    };
+
+    // A new variant; the screenshot URL needs its ZUID, so it is stamped by a second save.
+    const createVariant = async (title, data) => {
+      const created = await zfetch(itemsUrl(), "POST", {
+        data,
+        web: { metaTitle: title, metaLinkText: title, canonicalTagMode: 1, sitemapPriority: -1 },
+        meta: { listed: true, langID: 1 }
+      });
+      const url = itemsUrl() + "/" + created.ZUID;
+      const first = await zfetch(url);
+      await zfetch(url, "PUT", {
+        data: Object.assign({}, first.data, { og_image: screenshotUrl(created.ZUID, first.meta.version + 1) }),
+        meta: { masterZUID: first.meta.masterZUID, listed: true },
+        web: first.web
+      });
+      const it = await zfetch(url);
+      setItems((list) => sortItems(list.concat([it])));
+      await open(it);
+      return it;
+    };
+
+    const createForm = async () => {
+      const title = (creating || "").trim();
+      if (!title || !leave()) {
+        return;
+      }
+      setBusy("create");
+      try {
+        const rows = [row([[STARTER[0]], [STARTER[1]]]), row([[STARTER[2]]]), row([[STARTER[3]]])];
+        await createVariant(title, {
+          form_name: title,
+          heading: title,
+          submit_label: "Submit",
+          post_submit_behavior: SHOW_MESSAGE,
+          form_json: krocStoredJson(toJson(rows))
+        });
+        setCreating(null);
+        setMsg({ tone: "ok", text: "Created “" + title + "” with a few starter fields. Change them, then save." });
+      } catch (e) {
+        setMsg({ tone: "error", text: e.message });
+      } finally {
+        setBusy(null);
+      }
+    };
+
+    const duplicate = async () => {
+      if (!leave()) {
+        return;
+      }
+      setBusy("create");
+      try {
+        const title = "Copy of " + form.title.trim();
+        const data = dataFor({});
+        data.form_name = title;
+        await createVariant(title, data);
+        setMsg({ tone: "ok", text: "Duplicated as “" + title + "”. Its submissions are filed separately." });
+      } catch (e) {
+        setMsg({ tone: "error", text: e.message });
+      } finally {
+        setBusy(null);
+      }
+    };
+
+    // ── render
+    if (state.loading) {
+      return <p className="px-6 py-10 text-content-muted">Loading the forms…</p>;
+    }
+    if (state.error) {
+      return <Notice title="Couldn’t load the forms" action={<button type="button" className="btn btn-secondary" onClick={load}>Try again</button>}>{state.error.message}</Notice>;
+    }
+
+    keys.current = {
+      save: () => {
+        if (form && dirty && !busy) {
+          save(false);
+        }
+      },
+      sel,
+      move: moveField,
+      deselect: () => setSel(null)
+    };
+
+    const canPublish = !!item && !dirty && !busy && live !== version;
+    const tone = busy === "save" || busy === "publish" ? "busy" : dirty ? "dirty" : live === version ? "live" : "saved";
+    const statusText = {
+      busy: busy === "save" ? "Saving…" : "Publishing…",
+      dirty: "Unsaved changes",
+      live: "Published · version " + version,
+      saved: "Draft saved · version " + version + (live ? " · live shows " + live : " · not published")
+    }[tone];
+    const dotCls = { busy: "animate-pulse bg-secondary", dirty: "bg-[#f5a524]", live: "bg-success", saved: "bg-[#9aa3b2]" }[tone];
+    const toneCls = { ok: "bg-[#e6f4ee] text-success", info: "bg-[#eef3fb] text-secondary", error: "bg-[#ffebeb] text-primary-hover" };
+    const selected = form && sel ? allFields(form.rows).find((f) => f._id === sel) : null;
+    const names = form ? allFields(form.rows).map(nameOf).filter(Boolean) : [];
+    const leadCount = form && leads && leads.list ? leads.list.filter((l) => l.form === leadsName(form)).length : null;
+    const previewData = form
+      ? {
+          formName: leadsName(form),
+          heading: form.heading,
+          intro: form.intro,
+          submitLabel: form.submitLabel,
+          behavior: form.behavior,
+          successMessage: form.successMessage,
+          redirectUrl: form.redirectUrl,
+          json: formJson(form)
+        }
+      : null;
+    const editText = (k) => (e) => {
+      e.stopPropagation();
+      setSel(null);
+      setFocus(k + ":" + Date.now());
+    };
+    const editableCls = "-mx-3 cursor-pointer rounded-xl px-3 hover:bg-[#f7f8fa] hover:ring-1 hover:ring-[#d5dbe5]";
+    const tabBtn = (id, label) => (
+      <button type="button" role="tab" aria-selected={tab === id} className={cx("rounded-full px-4 py-1.5 text-[13px] font-semibold", tab === id ? "bg-surface text-content shadow-sm" : "text-content-muted hover:text-content")} onClick={() => setTab(id)}>{label}</button>
+    );
+
+    const newFormInput = (
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); createForm(); }}>
+        <input autoFocus className={inputCls} placeholder="New form name, e.g. Party Booking" value={creating || ""} onChange={(e) => setCreating(e.target.value)} />
+        <button type="submit" className="btn btn-secondary btn-sm flex-none" disabled={!(creating || "").trim() || !!busy}>{busy === "create" ? "Creating…" : "Create"}</button>
+      </form>
+    );
+
+    const embedded = form && form.mode === EMBED;
+    // for the tour's steps (formtour.jsx): view state only, never the form
+    const tourCtx = form && {
+      embedded,
+      hasFields: allFields(form.rows).length > 0,
+      tab: setTab,
+      mode: setMode,
+      select: (first) => setSel(first ? (allFields(form.rows)[0] || {})._id || null : null)
+    };
+    const embedSrc = embedded ? krocFormEmbedSrc(form.embedUrl) : null;
+    const switchTo = (m) => {
+      patchForm({ mode: m });
+      setSel(null);
+      setMode("edit");
+      if (m === EMBED && !form.embedUrl.trim()) {
+        setFocus("embedUrl:" + Date.now());
+      }
+    };
+
+    // ── an embedded form: heading and intro editable, the live frame below
+    const embedCanvas = embedded && (
+      <div>
+        {form.heading.trim() ? (
+          <h2 className={cx(KROC_SECTION_HEAD, editableCls)} onClick={editText("heading")} title="Edit the heading">{form.heading}</h2>
+        ) : (
+          <button type="button" className="mb-3 text-[13px] font-semibold text-content-muted underline decoration-dotted hover:text-secondary" onClick={editText("heading")}>+ Add a heading</button>
+        )}
+        <div className="rounded-[20px] bg-surface p-2.5 shadow-[0_6px_24px_rgba(0,0,0,0.06)] lg:px-6 lg:py-6">
+          {form.intro.trim() ? (
+            <div className="px-3 lg:px-4">
+              <p className={cx("mb-6 max-w-[820px] whitespace-pre-line py-1 text-[13px] leading-[1.6] text-content-muted lg:text-[14.5px]", editableCls)} onClick={editText("intro")} title="Edit the introduction">{form.intro}</p>
+            </div>
+          ) : (
+            <button type="button" className="mb-4 px-4 text-[12.5px] font-semibold text-content-muted underline decoration-dotted hover:text-secondary" onClick={editText("intro")}>+ Add an introduction</button>
+          )}
+          {embedSrc.src ? (
+            <KrocFormEmbed key={embedSrc.src} src={embedSrc.src} height={form.embedHeight} service={embedSrc.service} title={form.heading.trim() || form.title} />
+          ) : (
+            <button type="button" className="block w-full rounded-xl border-2 border-dashed border-[#d5d5dc] px-4 py-12 text-center text-[13px] text-content-muted hover:border-secondary hover:text-secondary" onClick={editText("embedUrl")}>
+              {embedSrc.error || "Paste the form’s link or embed code in the panel on the right."}
+            </button>
+          )}
+        </div>
+        {embedSrc.src && <p className="mt-3 text-center text-[12px] text-content-muted">This is the live {embedSrc.service} form: an entry sent from here is a real one.</p>}
+      </div>
+    );
+
+    // ── the form as visitors see it, with every part editable
+    const canvas = form && (
+      <div onClick={() => setSel(null)}>
+        {form.heading.trim() ? (
+          <h2 className={cx(KROC_SECTION_HEAD, editableCls)} onClick={editText("heading")} title="Edit the heading">{form.heading}</h2>
+        ) : (
+          <button type="button" className="mb-3 text-[13px] font-semibold text-content-muted underline decoration-dotted hover:text-secondary" onClick={editText("heading")}>+ Add a heading</button>
+        )}
+        <div className="rounded-[20px] bg-surface p-[22px] shadow-[0_6px_24px_rgba(0,0,0,0.06)] lg:px-12 lg:py-10">
+          {form.intro.trim() ? (
+            <p className={cx("mb-6 max-w-[820px] whitespace-pre-line py-1 text-[13px] leading-[1.6] text-content-muted lg:text-[14.5px]", editableCls)} onClick={editText("intro")} title="Edit the introduction">{form.intro}</p>
+          ) : (
+            <button type="button" className="mb-4 text-[12.5px] font-semibold text-content-muted underline decoration-dotted hover:text-secondary" onClick={editText("intro")}>+ Add an introduction</button>
+          )}
+          {form.rows.map((r, ri) => (
+            <RowBlock
+              key={r._id}
+              r={r}
+              drag={drag}
+              setDragging={setDragging}
+              onRowDrag={() => ({ kind: "row", r: ri })}
+              onRowDrop={(offset) => moveRowTo(drag.current.r, ri + offset)}
+              onColumns={(n) => setColumns(ri, n)}
+              onRemove={() => removeRow(ri)}
+              onAddBelow={(n) => addRow(n, ri + 1)}
+              moving={dragging && !!drag.current && drag.current.kind === "row" && drag.current.r === ri}
+            >
+              {r.columns.map((col, ci) => (
+                <div key={ci} className="min-w-0">
+                  {col.map((f, fi) => (
+                    <FieldBlock
+                      key={f._id}
+                      f={f}
+                      selected={sel === f._id}
+                      onSelect={() => setSel(f._id)}
+                      drag={drag}
+                      setDragging={setDragging}
+                      onDropAt={(offset) => dropAt({ r: ri, c: ci, i: fi + offset })}
+                      onDuplicate={() => duplicateField(f._id)}
+                      onRemove={() => removeField(f._id)}
+                    />
+                  ))}
+                  {col.length === 0 && <ColumnDrop drag={drag} onDropAt={() => dropAt({ r: ri, c: ci, i: 0 })} />}
+                </div>
+              ))}
+            </RowBlock>
+          ))}
+          {form.rows.length === 0 && !dragging && (
+            <p className="mb-2 rounded-xl border-2 border-dashed border-[#d5d5dc] px-4 py-8 text-center text-[13px] text-content-muted">This form has no fields yet. Drag one in from the left, or click it there.</p>
+          )}
+          <NewRowZone drag={drag} dragging={dragging} onDropAt={() => dropAt({ r: form.rows.length, c: 0, i: 0 })} onAddRow={addRow} />
+          <button type="button" className={cx("btn btn-primary btn-block lg:w-auto", form.submitLabel.trim() ? "" : "opacity-90")} onClick={editText("submitLabel")} title="Edit the button label">
+            {form.submitLabel.trim() || "Submit"}
+          </button>
+        </div>
+        <p className="mt-3 text-center text-[12px] text-content-muted">On phones, two-column rows stack into one column.</p>
+      </div>
+    );
+
+    return (
+      <div className="pb-16">
+        {/* top bar */}
+        <div className="sticky top-0 z-50 border-b border-[#e3e3e8] bg-surface">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5">
+            <div className="relative flex min-w-0 items-center gap-3">
+              <span className="hidden text-[13px] font-bold text-content-muted sm:inline" title={session.instance.name + " · " + session.user.firstName + " " + session.user.lastName + " (" + session.role + ")"}>Form Editor</span>
+              {form && <span className="hidden text-[#c9c9d1] sm:inline" aria-hidden="true">/</span>}
+              {form && (
+                <button type="button" data-tour="forms" className="flex min-w-0 items-center gap-1.5 rounded-[10px] px-2 py-1.5 text-[16px] font-bold hover:bg-surface-muted" aria-haspopup="true" aria-expanded={switcher} onClick={() => setSwitcher((v) => !v)}>
+                  <span className="truncate">{form.title.trim() || "Untitled form"}</span>
+                  <Icon className={cx("h-3 w-3 flex-none transition-transform", switcher && "rotate-180")} id="#i-chev" />
+                </button>
+              )}
+              {switcher && form && (
+                <React.Fragment>
+                  <div className="fixed inset-0 z-40" onClick={() => setSwitcher(false)} />
+                  <div className="absolute top-full left-0 z-50 mt-2 w-[340px] rounded-xl border border-[#e3e3e8] bg-surface p-2 shadow-[0_16px_48px_rgba(0,0,0,0.18)]">
+                    <p className="px-2 pt-1 pb-1.5 text-[11px] font-bold tracking-[0.06em] text-content-muted uppercase">Forms</p>
+                    <div className="max-h-[50vh] overflow-y-auto">
+                      {items.map((it) => {
+                        const on = item && item.meta.ZUID === it.meta.ZUID;
+                        return (
+                          <button key={it.meta.ZUID} type="button" disabled={!!busy} onClick={() => { setSwitcher(false); if (!on && leave()) { open(it); } }} className={cx("flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13.5px] disabled:opacity-50", on ? "bg-[#eef3fb] font-semibold text-secondary" : "hover:bg-surface-muted")}>
+                            <span className="truncate">{it.web.metaTitle || "Untitled"}</span>
+                            {on && <Icon className="ml-auto h-3.5 w-3.5 flex-none" id="#i-check" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-2 space-y-2 border-t border-[#eceef2] px-1 pt-2">
+                      {creating === null ? (
+                        <div className="flex gap-2">
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={() => setCreating("")}>+ New form</button>
+                          <button type="button" className={neutralBtn} disabled={!!busy} onClick={() => { setSwitcher(false); duplicate(); }}>Duplicate this form</button>
+                        </div>
+                      ) : (
+                        newFormInput
+                      )}
+                    </div>
+                  </div>
+                </React.Fragment>
+              )}
+            </div>
+
+            {form && (
+              <div className="flex rounded-full bg-surface-muted p-1" role="tablist" data-tour="tabs">
+                {tabBtn("form", "Build")}
+                {tabBtn("history", "History" + (versions && versions.list ? " · " + versions.list.length : ""))}
+                {tabBtn("submissions", "Submissions" + (leadCount === null ? "" : " · " + leadCount))}
+              </div>
+            )}
+
+            {form && (
+              <button type="button" className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-semibold text-content-muted hover:bg-surface-muted hover:text-content" title="A one-minute tour of the editor" onClick={() => setTouring(true)}>
+                <span className="flex h-4 w-4 items-center justify-center rounded-full border-[1.5px] border-current text-[10px] leading-none" aria-hidden="true">?</span>
+                Tour
+              </button>
+            )}
+
+            {form && (
+              <div className="ml-auto flex flex-wrap items-center gap-2" data-tour="save">
+                <span className="flex items-center gap-2 rounded-full bg-surface-muted px-3 py-1 text-[12.5px] text-content" role="status">
+                  <span className={cx("h-2 w-2 flex-none rounded-full", dotCls)} aria-hidden="true" />
+                  {statusText}
+                </span>
+                {dirty && <button type="button" className="px-1 text-[13px] font-semibold text-content-muted underline hover:text-content" disabled={!!busy} onClick={() => open(item)}>Discard</button>}
+                <button type="button" className={dirty ? "btn btn-secondary btn-sm" : neutralBtn} disabled={!dirty || !!busy} onClick={() => save(false)} title="Ctrl/⌘ + S">Save draft</button>
+                <button type="button" className="btn btn-primary btn-sm disabled:cursor-not-allowed disabled:opacity-40" disabled={!canPublish} onClick={() => setConfirmPublish(true)} title={dirty ? "Save first" : live === version ? "This version is live" : ""}>Publish</button>
+              </div>
+            )}
+          </div>
+          {confirmPublish && (
+            <div className="flex flex-wrap items-center justify-center gap-3 bg-[#fff6e8] px-6 py-2 text-[13px]" role="alert">
+              Publish version {version} of “{form.title}” to the live site? Visitors see it right away.
+              <button type="button" className="font-semibold underline" onClick={() => setConfirmPublish(false)}>Cancel</button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={publish}>Publish version {version}</button>
+            </div>
+          )}
+          {msg && (
+            <div className={cx("flex items-center justify-center gap-3 px-6 py-2 text-center text-[13px]", toneCls[msg.tone])} role="status">
+              {msg.text}
+              <button type="button" className="flex-none opacity-60 hover:opacity-100" aria-label="Dismiss" onClick={() => setMsg(null)}><Icon className="h-3 w-3" id="#i-close" /></button>
+            </div>
+          )}
+          {conflict && (
+            <div className="flex flex-wrap items-center justify-center gap-3 bg-[#fff6e8] px-6 py-2 text-[13px]" role="alert">
+              Someone saved this form after you opened it.
+              <button type="button" className="font-semibold underline" onClick={() => open(item)}>Load theirs (drops your changes)</button>
+              <button type="button" className="font-semibold underline" onClick={() => save(true)}>Save mine over it</button>
+            </div>
+          )}
+        </div>
+
+        {!form ? (
+          /* start screen */
+          <div className="mx-auto mt-10 max-w-[760px] px-5">
+            <h1 className="text-[26px] font-bold">Forms</h1>
+            <p className="mt-1 text-body-md text-content-muted">Pick a form to edit, or start a new one. To put a form on a page, place the <b>Custom Forms</b> block in Freestyle and pick the form.</p>
+            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              {items.map((it) => (
+                <button key={it.meta.ZUID} type="button" onClick={() => open(it)} className="flex items-center gap-3 rounded-card bg-surface p-4 text-left shadow-[0_6px_24px_rgba(0,0,0,0.06)] transition hover:ring-2 hover:ring-secondary">
+                  <TypeIcon type="paragraph" className="h-10 w-10 text-[15px]" />
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold">{it.web.metaTitle || "Untitled"}</span>
+                    <span className="block text-[12px] text-content-muted">Version {it.meta.version}</span>
+                  </span>
+                </button>
+              ))}
+              <div className="rounded-card border-2 border-dashed border-[#d5d5dc] p-4">
+                {creating === null ? (
+                  <button type="button" className="flex h-full w-full items-center justify-center gap-2 py-2 font-semibold text-secondary" onClick={() => setCreating("")}>+ New form</button>
+                ) : (
+                  newFormInput
+                )}
+              </div>
+            </div>
+          </div>
+        ) : tab === "history" ? (
+          <div className="mx-auto mt-6 max-w-[1440px] px-5">
+            <History
+              key={item.meta.ZUID}
+              versions={versions}
+              live={live}
+              current={form}
+              dirty={dirty}
+              authors={authors}
+              busy={busy}
+              onRestore={restore}
+              onReload={() => loadVersions(state.model, item.meta.ZUID)}
+            />
+          </div>
+        ) : tab === "submissions" ? (
+          <div className="mx-auto mt-6 max-w-[1440px] px-5">
+            <Submissions leads={leads} form={form} onReload={loadLeads} />
+          </div>
+        ) : (
+          <div className={cx("mx-auto mt-5 grid max-w-[1440px] items-start gap-5 px-5 lg:grid-cols-[minmax(0,1fr)_340px]", embedded ? "xl:grid-cols-[minmax(0,1fr)_350px]" : "xl:grid-cols-[210px_minmax(0,1fr)_350px]")}>
+            {/* field palette */}
+            {!embedded && (
+              <div className="lg:col-span-2 xl:sticky xl:top-[76px] xl:col-span-1" data-tour="palette">
+                <Palette onAdd={addField} drag={drag} setDragging={setDragging} />
+              </div>
+            )}
+
+            {/* the form */}
+            <div className="min-w-0">
+              <div className="sticky top-[60px] z-30 -mx-2 mb-1 flex flex-wrap items-center gap-3 bg-[#efefef] px-2 py-2">
+                <div className="flex rounded-full bg-[#e9e9ee] p-1" role="radiogroup" aria-label="How the form is made" data-tour="how-made">
+                  {[[BUILD, "Built here"], [EMBED, "Embedded"]].map(([v, l]) => (
+                    <button key={v} type="button" role="radio" aria-checked={form.mode === v} title={v === EMBED ? "Show a form made in Wufoo, Jotform, Google Forms or another service" : "Build the form with fields here"} className={cx("rounded-full px-3.5 py-1 text-[12.5px] font-semibold", form.mode === v ? "bg-secondary text-white shadow-sm" : "text-content-muted hover:text-content")} onClick={() => switchTo(v)}>{l}</button>
+                  ))}
+                </div>
+                {!embedded && (
+                  <div className="flex rounded-full bg-[#e9e9ee] p-1" role="radiogroup" aria-label="Mode" data-tour="mode">
+                    {[["edit", "Edit"], ["try", "Preview"]].map(([v, l]) => (
+                      <button key={v} type="button" role="radio" aria-checked={mode === v} className={cx("rounded-full px-3.5 py-1 text-[12.5px] font-semibold", mode === v ? "bg-surface text-content shadow-sm" : "text-content-muted hover:text-content")} onClick={() => { setMode(v); setPreviewKey((k) => k + 1); }}>{l}</button>
+                    ))}
+                  </div>
+                )}
+                <span className="text-[12.5px] text-content-muted">
+                  {embedded ? "A form from another service, shown in a frame. Its settings are on the right." : mode === "edit" ? "Click anything on the form to change it. Drag fields and rows to move them." : "Fill it in as a visitor would. Sending only checks the fields; nothing is stored."}
+                </span>
+              </div>
+              <div className={cx("rounded-[24px] bg-[#e9ebef] px-3 py-6 sm:px-8 lg:px-12 lg:py-10", mode === "edit" && !embedded && "lg:pl-16")} data-tour="canvas">
+                {embedded ? embedCanvas : mode === "edit" ? canvas : <KrocForm key={previewKey} data={previewData} preview />}
+              </div>
+            </div>
+
+            {/* settings */}
+            <div className="lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:rounded-card" data-tour={selected ? "field-panel" : "form-panel"}>
+              {selected ? (
+                <FieldPanel
+                  key={selected._id}
+                  f={selected}
+                  names={names}
+                  autoFocus={justAdded === selected._id}
+                  onChange={(p) => patchField(selected._id, p)}
+                  onRemove={() => removeField(selected._id)}
+                  onDuplicate={() => duplicateField(selected._id)}
+                  onClose={() => setSel(null)}
+                />
+              ) : (
+                <FormPanel form={form} onChange={patchForm} hasLeads={!!leadCount} focus={focus} pages={pages} />
+              )}
+            </div>
+          </div>
+        )}
+
+        {touring && form && (
+          <KrocTour
+            id="form-editor"
+            steps={KROC_FORM_TOUR}
+            ctx={tourCtx}
+            onClose={() => {
+              setTouring(false);
+              setSel(null);
+            }}
+          />
+        )}
+
+        {undo && (
+          <div className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-full bg-content px-5 py-2.5 text-[13px] text-white shadow-[0_12px_32px_rgba(0,0,0,0.25)]" role="status">
+            Removed {undo.what}.
+            <button type="button" className="font-bold text-white underline" onClick={undoRemove}>Undo</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  krocAdminMount("kroc-form-editor", "The Form Editor", (session) => <Editor session={session} />);
+})();
+</script>

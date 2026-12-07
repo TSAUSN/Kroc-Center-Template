@@ -73,7 +73,7 @@ function ChurchConnectLinks(props) {
           r.url && "transition hover:opacity-90",
           spec.large
             ? "px-5 py-[18px] text-[15.5px] lg:px-[26px] lg:py-[22px] lg:text-[16px]"
-            : "px-[18px] py-[15px] text-[14px] lg:px-[22px] lg:py-[18px] lg:text-[14.5px]"
+            : "px-5 py-[18px] text-[15.5px] lg:px-[22px] lg:py-[18px] lg:text-[14.5px]"
         )}
       >
         <span>{r.label}</span>
@@ -82,7 +82,7 @@ function ChurchConnectLinks(props) {
             "flex-none",
             spec.large
               ? "h-[17px] w-[17px] lg:h-[18px] lg:w-[18px]"
-              : "h-[15px] w-[15px] lg:h-4 lg:w-4"
+              : "h-[17px] w-[17px] lg:h-4 lg:w-4"
           )}
           id="#i-arrowur"
         />

@@ -49,13 +49,13 @@ function IntroBand(props) {
   const ctas = (light) => (
     <div
       className={cx(
-        light ? "grid gap-2 lg:flex lg:flex-wrap lg:gap-3" : "flex flex-wrap gap-3",
+        "grid gap-2 lg:flex lg:flex-wrap lg:gap-3",
         light && centred && "lg:justify-center"
       )}
     >
       {d.primary_cta_label && (
         <a
-          href={d.primary_cta_url || "#"}
+          href={krocExternalUrl(d.primary_cta_url) || "#"}
           className={cx("btn", light ? "btn-light" : "btn-primary")}
         >
           {d.primary_cta_label}
@@ -63,7 +63,7 @@ function IntroBand(props) {
       )}
       {d.secondary_cta_label && (
         <a
-          href={d.secondary_cta_url || "#"}
+          href={krocExternalUrl(d.secondary_cta_url) || "#"}
           className={cx("btn", light ? "btn-outline-light" : "btn-outline-primary")}
         >
           {d.secondary_cta_label}
@@ -80,18 +80,20 @@ function IntroBand(props) {
           d.image ? "lg:grid-cols-[7fr_5fr]" : ""
         )}
       >
-        <div className="flex flex-col justify-center px-6 py-8 lg:px-12 lg:py-11">
+        <div className="flex flex-col justify-center px-5 pt-5 pb-[22px] lg:px-12 lg:py-11">
           {d.eyebrow && (
-            <div className="mb-3 text-[12px] font-medium uppercase tracking-[0.14em] text-primary">
+            <div className="mb-2 text-[11px] font-medium uppercase tracking-[0.14em] text-brand-red-300 lg:mb-3 lg:text-[12px]">
               {d.eyebrow}
             </div>
           )}
-          <h3 className="mb-3.5 text-heading-md text-content">{d.title}</h3>
+          <h3 className="mb-2.5 text-[22px] leading-[1.2] text-content lg:mb-3.5 lg:text-heading-md lg:leading-[1.25]">
+            {d.title}
+          </h3>
           {d.body && (
             <p
               className={cx(
-                "whitespace-pre-line text-[15px] leading-relaxed text-content",
-                hasCtas ? "mb-[22px]" : ""
+                "whitespace-pre-line text-[15px] leading-[1.6] text-content lg:text-[15px] lg:leading-relaxed",
+                hasCtas ? "mb-4 lg:mb-[22px]" : ""
               )}
             >
               {d.body}
@@ -100,7 +102,9 @@ function IntroBand(props) {
           {hasCtas && ctas(false)}
         </div>
         {d.image && (
-          <div className="relative min-h-[320px]">
+          // Mobile design: the photo sits ON TOP of the card at 3:2; desktop
+          // keeps it on the right, filling the row height.
+          <div className="relative order-first aspect-[3/2] lg:order-none lg:aspect-auto lg:min-h-[320px]">
             <img
               src={d.image}
               alt={d.title}
@@ -152,7 +156,9 @@ function IntroBand(props) {
     <div
       className={cx("rounded-card px-6 py-[30px] text-content-ondark lg:px-14 lg:py-12", bandBg)}
     >
-      <div className={cx("max-w-[720px]", centred && "mx-auto text-center")}>
+      {/* QA 2477 (Travis): a left-aligned band's copy runs the full width;
+          a centred band keeps the 720px measure so its lines stay readable. */}
+      <div className={cx(centred && "mx-auto max-w-[720px] text-center")}>
         {d.eyebrow && (
           <div
             className={cx(

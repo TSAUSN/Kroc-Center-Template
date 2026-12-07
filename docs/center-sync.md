@@ -178,6 +178,20 @@ on stage/production pushes and by hand (`schema-one-center`,
 4. Link the instance to this repo in its developer settings
    (`gh_username`, `gh_repository`).
 5. Fill its content, starting with **Globals**: see the findings below.
+6. Create the pages of single-page models: open each one under **Content** in
+   the center's Manager once (the API gives them no page item; see the
+   findings). The one that matters for the site is **Navigation Editor**: give
+   it the URL `nav-editor`, then the center edits its header at
+   `https://<hash>-dev.webengine.zesty.io/nav-editor/`
+   ([navigation-editor.md](navigation-editor.md)). Do the same for **Form
+   Editor** (URL `form-editor`).
+7. Instance settings, which the sync doesn't copy (Manager → Settings):
+   - **Security → Content-Security-Policy:**
+     `frame-ancestors 'self' https://*.manager.zesty.io https://apps.zesty.io`.
+     This stops other sites framing the editors
+     ([editor-security.md](editor-security.md)).
+   - **Contact Form → Sending Email:** the From address for form emails.
+     Nothing is emailed while it is empty ([form-editor.md](form-editor.md)).
 
 ## 7. Findings from the test (2026-11-13)
 

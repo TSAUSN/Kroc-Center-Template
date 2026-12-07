@@ -1,0 +1,818 @@
+<!--
+  Navigation Editor page (model nav_editor): edits the site header (menu,
+  utility links, buttons) and publishes it. A rebuild of
+  zesty-io/tsa-dynamic-nav as a page on the instance, so no app is hosted.
+  People doc: docs/navigation-editor.md in the template repo.
+  Storage: this page's own item, field menu_json (JSON as text); shape and
+  fallbacks in components/header.jsx, which reads it on every page. Save
+  writes a new version (stage shows it), Publish takes it to the live site.
+  Sign-in: the browser holds Zesty's APP_SID login cookie on .zesty.io, and
+  Zesty's APIs accept browser calls from any https://*.zesty.io page, so this
+  works on the instance's webengine.zesty.io domains (not on a custom domain).
+  Every call goes straight to Zesty with the visitor's own session and
+  permissions; this file holds no secret.
+  data-kroc-chromeless tells the loader to leave out the site header and
+  footer. React, ReactDOM and Babel come from the loader, pinned with
+  integrity hashes there: any script on this page can read the session.
+-->
+<div id="kroc-nav-editor" data-kroc-chromeless></div>
+
+<script type="text/babel" data-presets="react">
+(() => {
+  // Shared sign-in, API calls and UI pieces (zfetch, loadSession, Card, …).
+  {{ include /components/admintools.jsx }}
+
+  // The menu is stored on this page's own item (PAGE_ZUID, from shared.jsx).
+  const NAV_MODEL = "nav_editor";
+  // The sprite's glyphs that suit a dropdown link (components/icons.html).
+  const ICONS = ["#i-arrowur", "#i-water", "#i-dumbbell", "#i-users", "#i-palette", "#i-music",
+    "#i-ball", "#i-heart", "#i-sun", "#i-gift", "#i-ticket", "#i-trophy", "#i-star", "#i-book",
+    "#i-cal", "#i-home"];
+  const CTA_NAMES = ["Button 1 (navy; also in the mobile top bar)", "Button 2 (red)"];
+
+  // ── The header as the editor holds it ──────────────────────────────────
+  let nextId = 1;
+  const node = (n) => ({
+    _id: nextId++,
+    label: n.label || "",
+    url: n.url || "",
+    page: n.page || null,
+    icon: n.icon || "",
+    indexLabel: n.indexLabel || "",
+    showFrom: n.showFrom || "",
+    showUntil: n.showUntil || "",
+    mobile: !!n.mobile,
+    children: (n.children || []).map(node)
+  });
+
+  const seasonOf = (n) => {
+    const o = {};
+    if (n.showFrom) {
+      o.showFrom = n.showFrom;
+    }
+    if (n.showUntil) {
+      o.showUntil = n.showUntil;
+    }
+    return o;
+  };
+
+  // What gets saved (menu_json); see the shape in header.jsx.
+  function toSaved(m) {
+    return {
+      version: 1,
+      items: m.items.map((n) => {
+        const o = Object.assign({ label: n.label.trim(), url: n.url.trim(), page: n.page || null }, seasonOf(n));
+        if (n.children.length) {
+          o.indexLabel = n.indexLabel.trim() || null;
+          o.children = n.children.map((c) =>
+            Object.assign({ label: c.label.trim(), url: c.url.trim(), page: c.page || null, icon: c.icon || null }, seasonOf(c))
+          );
+        }
+        return o;
+      }),
+      utility: m.utility.map((u) => {
+        const o = { label: u.label.trim(), url: u.url.trim(), page: u.page || null };
+        if (u.mobile) {
+          o.mobile = true;
+        }
+        return o;
+      }),
+      ctas: m.ctas.map((c) => ({ label: c.label.trim(), url: c.url.trim(), page: c.page || null }))
+    };
+  }
+
+  // The header's built-in defaults (header.jsx), as a starting point.
+  function defaults(byPath) {
+    const pageOf = (href) => (byPath[href] || {}).zuid || null;
+    return {
+      items: NAV_ITEMS.map((n) =>
+        node({
+          label: n.label,
+          url: n.href,
+          page: pageOf(n.href),
+          indexLabel: n.mega ? n.mega.index.label : "",
+          children: n.mega
+            ? n.mega.items.map((c) => ({ label: c.label, url: c.href || "#", page: pageOf(c.href), icon: c.icon }))
+            : []
+        })
+      ),
+      utility: HEADER_DATA.utilityLinks.map((u) =>
+        node({ label: u.label, url: u.href, page: pageOf(u.href), mobile: u.href === "/hours/" })
+      ),
+      ctas: [HEADER_DATA.ctas.member, HEADER_DATA.ctas.classes].map((c) =>
+        node({ label: c.label, url: c.href, page: pageOf(c.href) })
+      )
+    };
+  }
+
+  // A saved menu, with any section it lacks taken from the defaults.
+  function fromSaved(saved, byPath) {
+    const d = defaults(byPath);
+    return {
+      items: saved.items.map(node),
+      utility: Array.isArray(saved.utility) ? saved.utility.map(node) : d.utility,
+      ctas: Array.isArray(saved.ctas) ? [0, 1].map((i) => node(saved.ctas[i] || {})) : d.ctas
+    };
+  }
+
+  // Links store the page's path when saved. Re-point them at the pages' current
+  // paths, and flag links whose page is gone.
+  function refreshLinks(m, pages) {
+    const byZuid = Object.fromEntries(pages.map((p) => [p.zuid, p]));
+    let moved = 0;
+    const missing = [];
+    const fix = (n) => {
+      let out = n;
+      if (n.page) {
+        const p = byZuid[n.page];
+        if (!p) {
+          missing.push(n.label || "an item");
+          out = Object.assign({}, n, { _missing: true });
+        } else if (p.path !== n.url) {
+          moved++;
+          out = Object.assign({}, n, { url: p.path, _missing: false });
+        }
+      }
+      return out.children && out.children.length ? Object.assign({}, out, { children: out.children.map(fix) }) : out;
+    };
+    return {
+      menu: { items: m.items.map(fix), utility: m.utility.map(fix), ctas: m.ctas.map(fix) },
+      moved,
+      missing
+    };
+  }
+
+  function problems(m) {
+    const out = [];
+    const check = (n, where) => {
+      if (!n.label.trim()) {
+        out.push(where + " has no label.");
+      }
+      if (!n.url.trim()) {
+        out.push((n.label.trim() || where) + " has no link.");
+      }
+      if (n.showFrom && n.showUntil && n.showFrom > n.showUntil) {
+        out.push((n.label.trim() || where) + ": “Show from” is after “Show until”.");
+      }
+    };
+    m.items.forEach((n, i) => {
+      check(n, "Menu item " + (i + 1));
+      n.children.forEach((c, j) => check(c, "Dropdown link " + (j + 1) + " of " + (n.label || "item " + (i + 1))));
+    });
+    m.utility.forEach((u, i) => check(u, "Utility link " + (i + 1)));
+    m.ctas.forEach((c, i) => {
+      if (c.label.trim() && !c.url.trim()) {
+        out.push(c.label.trim() + " (button " + (i + 1) + ") has no link.");
+      }
+    });
+    return out;
+  }
+
+  const fmtDay = (iso) => {
+    if (!iso) {
+      return "";
+    }
+    const [y, mo, d] = iso.split("-").map(Number);
+    return new Date(y, mo - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  };
+  function seasonLabel(n) {
+    if (n.showFrom && n.showUntil) {
+      return fmtDay(n.showFrom) + " – " + fmtDay(n.showUntil);
+    }
+    return n.showFrom ? "from " + fmtDay(n.showFrom) : "until " + fmtDay(n.showUntil);
+  }
+
+  function LinkEditor({ item, pages, onChange }) {
+    const mode = item.page !== null ? "page" : "url";
+    return (
+      <Field label="Link">
+        <div className="mb-2 inline-flex rounded-full bg-surface-muted p-1 text-[13px]">
+          {[["page", "A page on this site"], ["url", "Custom URL"]].map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              className={cx("rounded-full px-3 py-1", mode === k ? "bg-surface font-semibold shadow-sm" : "text-content-muted")}
+              onClick={() => {
+                if (k === "url" && mode === "page") {
+                  onChange({ page: null });
+                }
+                if (k === "page" && mode === "url") {
+                  const match = (pages || []).find((p) => p.path === item.url);
+                  onChange(match ? { page: match.zuid, url: match.path } : { page: "", url: "" });
+                }
+              }}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+        {mode === "page" ? (
+          <PagePicker
+            pages={pages}
+            value={item.page}
+            onPick={(p) => onChange({ page: p.zuid, url: p.path, label: item.label || p.title, _missing: false })}
+          />
+        ) : (
+          <input
+            className={inputCls}
+            placeholder="https://… or /path/"
+            value={item.url}
+            onChange={(e) => onChange({ url: e.target.value })}
+          />
+        )}
+      </Field>
+    );
+  }
+
+  function SeasonEditor({ item, onChange }) {
+    const [open, setOpen] = React.useState(!!(item.showFrom || item.showUntil));
+    return (
+      <div>
+        <label className="flex items-center gap-2 text-[13px] font-semibold">
+          <input
+            type="checkbox"
+            checked={open}
+            onChange={(e) => {
+              setOpen(e.target.checked);
+              if (!e.target.checked) {
+                onChange({ showFrom: "", showUntil: "" });
+              }
+            }}
+          />
+          Seasonal: show only between dates
+        </label>
+        {open && (
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <Field label="Show from" hint="Empty: from now">
+              <input type="date" className={inputCls} value={item.showFrom} onChange={(e) => onChange({ showFrom: e.target.value })} />
+            </Field>
+            <Field label="Show until" hint="Empty: no end">
+              <input type="date" className={inputCls} value={item.showUntil} onChange={(e) => onChange({ showUntil: e.target.value })} />
+            </Field>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── Lists with drag-and-drop ───────────────────────────────────────────
+  function Row({ item, group, child, selected, index, count, onSelect, onMove, drag, today, fixed, extra }) {
+    const [over, setOver] = React.useState(false);
+    const seasonal = item.showFrom || item.showUntil;
+    const hiddenToday = seasonal && !krocMenuShows(item, today);
+    const dragProps = fixed
+      ? {}
+      : {
+          draggable: true,
+          onDragStart: (e) => {
+            drag.current = { group, index };
+            e.dataTransfer.effectAllowed = "move";
+          },
+          onDragOver: (e) => {
+            if (drag.current && drag.current.group === group) {
+              e.preventDefault();
+              setOver(true);
+            }
+          },
+          onDragLeave: () => setOver(false),
+          onDrop: (e) => {
+            e.preventDefault();
+            setOver(false);
+            if (drag.current && drag.current.group === group) {
+              onMove(drag.current.index, index);
+            }
+            drag.current = null;
+          }
+        };
+    return (
+      <div
+        {...dragProps}
+        role="button"
+        tabIndex={0}
+        aria-pressed={!!selected}
+        onClick={onSelect}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            onSelect();
+          }
+        }}
+        className={cx(
+          "group flex cursor-pointer flex-wrap items-center gap-x-2.5 gap-y-1 rounded-[10px] border px-3 py-2.5 text-body-md focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary",
+          child ? "ml-7 py-2 text-[14px]" : "",
+          selected ? "border-secondary bg-[#eef3fb]" : "border-transparent bg-surface hover:border-[#d5d5dc]",
+          over ? "ring-2 ring-primary" : "",
+          hiddenToday ? "opacity-60" : ""
+        )}
+      >
+        {!fixed && <span className="cursor-grab select-none text-content-muted" aria-hidden="true" title="Drag to reorder">⋮⋮</span>}
+        {child && <Icon className="h-4 w-4 flex-none text-primary" id={item.icon || "#i-arrowur"} />}
+        <span className={cx("font-semibold", !item.label && "italic text-content-muted")}>{item.label || (fixed ? "Hidden (no label)" : "Untitled")}</span>
+        {item.children && item.children.length > 0 && <Badge>dropdown · {item.children.length}</Badge>}
+        {seasonal && <Badge tone="season">{hiddenToday ? "hidden today · " : "seasonal · "}{seasonLabel(item)}</Badge>}
+        {item._missing && <Badge tone="warn">linked page deleted</Badge>}
+        {extra}
+        <span className="ml-auto truncate text-[12.5px] text-content-muted">{item.url || "no link"}</span>
+        {!fixed && (
+          <span className="flex flex-none gap-0.5 opacity-60 group-hover:opacity-100">
+            <button type="button" aria-label={"Move " + (item.label || "item") + " up"} disabled={index === 0} className="rounded px-1.5 hover:bg-surface-muted disabled:opacity-30" onClick={(e) => { e.stopPropagation(); onMove(index, index - 1); }}>↑</button>
+            <button type="button" aria-label={"Move " + (item.label || "item") + " down"} disabled={index === count - 1} className="rounded px-1.5 hover:bg-surface-muted disabled:opacity-30" onClick={(e) => { e.stopPropagation(); onMove(index, index + 1); }}>↓</button>
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  // ── Settings for the selected entry ───────────────────────────────────
+  function Panel({ kind, item, ctaIndex, pages, onChange, onAddChild, onRemove }) {
+    const titles = { top: "Menu item", child: "Dropdown link", utility: "Utility link", cta: CTA_NAMES[ctaIndex] };
+    return (
+      <Card className="space-y-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-title-lg font-bold">{titles[kind]}</h2>
+          {kind !== "cta" && (
+            <RemoveButton
+              id={item._id}
+              onRemove={onRemove}
+              label={"Remove" + (item.children && item.children.length ? " with " + item.children.length + " links" : "")}
+            />
+          )}
+        </div>
+        <Field label="Label" hint={kind === "cta" ? "Leave empty to hide this button." : null}>
+          <input className={inputCls} value={item.label} onChange={(e) => onChange({ label: e.target.value })} />
+        </Field>
+        <LinkEditor item={item} pages={pages} onChange={onChange} />
+        {kind === "child" && (
+          <Field label="Icon">
+            <div className="flex flex-wrap gap-1.5">
+              {ICONS.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-label={id.slice(3)}
+                  aria-pressed={(item.icon || "#i-arrowur") === id}
+                  className={cx(
+                    "flex h-9 w-9 items-center justify-center rounded-[10px] border text-primary",
+                    (item.icon || "#i-arrowur") === id ? "border-secondary bg-[#eef3fb]" : "border-[#e3e3e8] hover:border-[#c8c8cf]"
+                  )}
+                  onClick={() => onChange({ icon: id })}
+                >
+                  <Icon className="h-5 w-5" id={id} />
+                </button>
+              ))}
+            </div>
+          </Field>
+        )}
+        {kind === "utility" && (
+          <label className="flex items-center gap-2 text-[13px] font-semibold">
+            <input type="checkbox" checked={item.mobile} onChange={(e) => onChange({ mobile: e.target.checked })} />
+            Show in the mobile top bar (one link fits)
+          </label>
+        )}
+        {(kind === "top" || kind === "child") && (
+          <div className="border-t border-[#ececec] pt-4">
+            <SeasonEditor key={item._id} item={item} onChange={onChange} />
+          </div>
+        )}
+        {kind === "top" && (
+          <div className="border-t border-[#ececec] pt-4">
+            <h3 className="text-[13px] font-semibold">Dropdown</h3>
+            <p className="mt-1 text-[12.5px] text-content-muted">
+              {item.children.length
+                ? "Opens a dropdown with " + item.children.length + " links. The item itself no longer links anywhere; the dropdown’s header link goes to its link."
+                : "Add links to turn this item into a dropdown."}
+            </p>
+            {item.children.length > 0 && (
+              <div className="mt-3">
+                <Field label="Dropdown header link label" hint={"Empty shows “All " + (item.label || "…") + "”."}>
+                  <input className={inputCls} placeholder={"All " + item.label} value={item.indexLabel} onChange={(e) => onChange({ indexLabel: e.target.value })} />
+                </Field>
+              </div>
+            )}
+            <button type="button" className="btn btn-secondary btn-sm mt-3" onClick={onAddChild}>+ Add dropdown link</button>
+          </div>
+        )}
+      </Card>
+    );
+  }
+
+  // ── Preview ────────────────────────────────────────────────────────────
+  function Preview({ draft }) {
+    const [mode, setMode] = React.useState("desktop");
+    // The mobile preview is a real site page in an iframe; its header reads
+    // window.krocNavDraft from this page (header.jsx, useKrocNavDraft).
+    React.useEffect(() => {
+      window.krocNavDraft = draft;
+      window.dispatchEvent(new Event("kroc-nav-draft"));
+    }, [draft]);
+    return (
+      <section className="mx-auto mt-6 max-w-[1280px] px-2" aria-label="Preview">
+        <div className="mb-2 flex flex-wrap items-center gap-3 px-4">
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-content-muted">Preview · as visitors see it today</p>
+          <div className="inline-flex rounded-full bg-surface p-1 text-[13px] shadow-sm">
+            {["desktop", "mobile"].map((m) => (
+              <button key={m} type="button" aria-pressed={mode === m} className={cx("rounded-full px-3 py-1 capitalize", mode === m ? "bg-secondary text-content-ondark" : "text-content-muted")} onClick={() => setMode(m)}>
+                {m}
+              </button>
+            ))}
+          </div>
+          <p className="text-[12px] text-content-muted">{mode === "desktop" ? "Click a dropdown to open it." : "The home page with this header. Tap the menu button for the drawer."}</p>
+        </div>
+        {mode === "desktop" ? (
+          <SiteHeader menu={draft} />
+        ) : (
+          <div className="flex justify-center px-4">
+            <iframe
+              title="Mobile preview"
+              src="/?kroc-nav-preview=1"
+              className="h-[740px] w-[410px] max-w-full rounded-[28px] border-[10px] border-[#1c1b1f] bg-surface shadow-[0_24px_60px_rgba(0,0,0,0.18)]"
+            ></iframe>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  // ── The editor ─────────────────────────────────────────────────────────
+  const EMPTY = { items: [], utility: [], ctas: [] };
+
+  function Editor({ session }) {
+    const api = "https://" + session.instance.ZUID + ".api.zesty.io/v1";
+    const [state, setState] = React.useState({ loading: true });
+    const [menu, setMenu] = React.useState(EMPTY);
+    const [sel, setSel] = React.useState(null); // { group: "items"|"utility"|"ctas", i, j? }
+    const [busy, setBusy] = React.useState(null); // "save" | "publish"
+    const [msg, setMsg] = React.useState(null); // { tone, text }
+    const [conflict, setConflict] = React.useState(false);
+    const [confirmPublish, setConfirmPublish] = React.useState(false);
+    const drag = React.useRef(null);
+    const loadRun = React.useRef(0);
+    const today = krocMenuToday();
+
+    const itemsUrl = (model) => api + "/content/models/" + model.ZUID + "/items";
+
+    const readLive = async (model, item) => {
+      if (!item) {
+        return null;
+      }
+      return liveVersionOf(await zfetch(itemsUrl(model) + "/" + item.meta.ZUID + "/publishings"));
+    };
+
+    const linkNotice = (moved, missing) => {
+      const parts = [];
+      if (moved) {
+        parts.push(moved + (moved === 1 ? " link pointed at an old page URL and was updated." : " links pointed at old page URLs and were updated."));
+      }
+      if (missing.length) {
+        parts.push("Linked page deleted: " + missing.join(", ") + ". Pick another page.");
+      }
+      return parts.length ? { tone: missing.length ? "error" : "info", text: parts.join(" ") + (moved ? " Save and publish to apply." : "") } : null;
+    };
+
+    const load = React.useCallback(async () => {
+      const run = ++loadRun.current;
+      setState({ loading: true });
+      setMsg(null);
+      setConflict(false);
+      setConfirmPublish(false);
+      try {
+        // The first load reuses the models request the sign-in check started.
+        const models = (await (run === 1 && session.modelsP ? session.modelsP : zfetch(api + "/content/models"))) || [];
+        const model = models.find((m) => m.name === NAV_MODEL);
+        if (!model) {
+          throw new Error("This site has no [" + NAV_MODEL + "] model, so there is nowhere to save the menu.");
+        }
+        // The page list (one request per page model) is only for the link picker
+        // and link refresh, so a complete saved menu opens without waiting for it.
+        const pagesP = loadPages(api, models);
+        pagesP.catch(() => null);
+        const [fields, items] = await Promise.all([zfetch(api + "/content/models/" + model.ZUID + "/fields"), zfetch(itemsUrl(model))]);
+        if (!(fields || []).some((f) => f.name === "menu_json")) {
+          throw new Error("[" + NAV_MODEL + "] has no menu_json field.");
+        }
+        // A single-page model has one item: this page. PAGE_ZUID picks it by name.
+        const item = (items || []).find((it) => it.meta.ZUID === PAGE_ZUID) || (items || [])[0] || null;
+        if (!item) {
+          throw new Error("[" + NAV_MODEL + "] has no page item. Create the Navigation Editor page in the Manager.");
+        }
+        let saved = null;
+        if (item && item.data.menu_json) {
+          try {
+            saved = JSON.parse(item.data.menu_json);
+          } catch (e) {
+            saved = null;
+          }
+        }
+        const complete = saved && Array.isArray(saved.items) && Array.isArray(saved.utility) && Array.isArray(saved.ctas);
+        const [pages, live] = await Promise.all([complete ? null : pagesP, readLive(model, item)]);
+        if (run !== loadRun.current) {
+          return;
+        }
+        const byPath = Object.fromEntries((pages || []).map((p) => [p.path, p]));
+        let start = saved && Array.isArray(saved.items) ? fromSaved(saved, byPath) : defaults(byPath);
+        const savedJson = saved ? krocStoredJson(toSaved(start)) : null;
+        let notice = null;
+        if (pages) {
+          const r = refreshLinks(start, pages);
+          start = r.menu;
+          notice = linkNotice(r.moved, r.missing);
+        }
+        setMenu(start);
+        setSel(null);
+        setMsg(notice);
+        setState({ loading: false, model, pages, item, live, savedJson });
+        if (!pages) {
+          pagesP
+            .catch(() => [])
+            .then((list) => {
+              if (run !== loadRun.current) {
+                return;
+              }
+              setState((st) => Object.assign({}, st, { pages: list }));
+              // Applied as an update so it works on the current menu: the list
+              // can arrive before React has drawn the loaded one. The notice
+              // counts the links as loaded.
+              setMenu((m) => refreshLinks(m, list).menu);
+              const r = refreshLinks(start, list);
+              setMsg((cur) => cur || linkNotice(r.moved, r.missing));
+            });
+        }
+      } catch (e) {
+        setState({ loading: false, error: e });
+      }
+    }, [api, session]);
+
+    React.useEffect(() => {
+      load();
+    }, [load]);
+
+    const draft = React.useMemo(() => toSaved(menu), [menu]);
+    const currentJson = krocStoredJson(draft);
+    const dirty = !state.loading && !state.error && currentJson !== state.savedJson;
+    React.useEffect(() => {
+      const warn = (e) => {
+        if (dirty) {
+          e.preventDefault();
+          e.returnValue = "";
+        }
+      };
+      window.addEventListener("beforeunload", warn);
+      return () => window.removeEventListener("beforeunload", warn);
+    }, [dirty]);
+
+    if (state.loading) {
+      return <p className="px-6 py-10 text-content-muted">Loading the header…</p>;
+    }
+    if (state.error) {
+      return (
+        <Notice title={state.error instanceof AuthError ? "Sign in again" : "Couldn’t load the header"} action={<button className="btn btn-primary" onClick={load}>Try again</button>}>
+          {state.error.message}
+        </Notice>
+      );
+    }
+
+    // ── edits
+    const selected = !sel
+      ? null
+      : sel.j !== undefined
+        ? menu.items[sel.i].children[sel.j]
+        : menu[sel.group][sel.i];
+    const kind = !sel ? null : sel.group === "ctas" ? "cta" : sel.group === "utility" ? "utility" : sel.j !== undefined ? "child" : "top";
+
+    const patchSelected = (patch) => {
+      setMenu((m) => {
+        const next = Object.assign({}, m);
+        if (sel.j !== undefined) {
+          next.items = m.items.map((n, i) => (i !== sel.i ? n : Object.assign({}, n, { children: n.children.map((c, j) => (j === sel.j ? Object.assign({}, c, patch) : c)) })));
+        } else {
+          next[sel.group] = m[sel.group].map((n, i) => (i === sel.i ? Object.assign({}, n, patch) : n));
+          // One utility link fits the mobile top bar.
+          if (sel.group === "utility" && patch.mobile) {
+            next.utility = next.utility.map((u, i) => (i === sel.i ? u : Object.assign({}, u, { mobile: false })));
+          }
+        }
+        return next;
+      });
+    };
+    const add = (group, label) => {
+      setMenu((m) => Object.assign({}, m, { [group]: m[group].concat([node({ label })]) }));
+      setSel({ group, i: menu[group].length });
+    };
+    const addChild = () => {
+      const i = sel.i;
+      setMenu((m) => Object.assign({}, m, { items: m.items.map((n, k) => (k === i ? Object.assign({}, n, { children: n.children.concat([node({ label: "New link", icon: "#i-arrowur" })]) }) : n)) }));
+      setSel({ group: "items", i, j: menu.items[i].children.length });
+    };
+    const removeSelected = () => {
+      setMenu((m) => {
+        if (sel.j !== undefined) {
+          return Object.assign({}, m, { items: m.items.map((n, i) => (i === sel.i ? Object.assign({}, n, { children: n.children.filter((_, j) => j !== sel.j) }) : n)) });
+        }
+        return Object.assign({}, m, { [sel.group]: m[sel.group].filter((_, i) => i !== sel.i) });
+      });
+      setSel(sel.j !== undefined ? { group: "items", i: sel.i } : null);
+    };
+    const move = (group) => (from, to) => {
+      setMenu((m) => Object.assign({}, m, { [group]: moveIn(m[group], from, to) }));
+      setSel(null);
+    };
+    const moveChild = (i) => (from, to) => {
+      setMenu((m) => Object.assign({}, m, { items: m.items.map((n, k) => (k === i ? Object.assign({}, n, { children: moveIn(n.children, from, to) }) : n)) }));
+      setSel(null);
+    };
+    const isSel = (group, i, j) => !!sel && sel.group === group && sel.i === i && sel.j === j;
+
+    // ── save: a new version of the item (stage shows it; live needs Publish)
+    const save = async (force) => {
+      const issues = problems(menu);
+      if (issues.length) {
+        setMsg({ tone: "error", text: "Fix before saving: " + issues.join(" ") });
+        return;
+      }
+      setBusy("save");
+      setMsg(null);
+      setConfirmPublish(false);
+      try {
+        const base = itemsUrl(state.model);
+        let item = state.item;
+        const fresh = await zfetch(base + "/" + item.meta.ZUID);
+        if (!force && fresh.meta.version !== item.meta.version) {
+          setConflict(true);
+          return;
+        }
+        // A PUT replaces the version wholesale: send the page's web block as
+        // received (path, titles), and listed: true, which a PUT without it drops.
+        await zfetch(base + "/" + item.meta.ZUID, "PUT", {
+          data: Object.assign({}, fresh.data, { menu_json: currentJson }),
+          meta: { masterZUID: fresh.meta.masterZUID, listed: true },
+          web: fresh.web
+        });
+        item = await zfetch(base + "/" + item.meta.ZUID);
+        setState((s) => Object.assign({}, s, { item, savedJson: currentJson }));
+        setConflict(false);
+        setMsg({ tone: "ok", text: "Saved version " + item.meta.version + ". The stage site shows it now; publish to update the live site." });
+      } catch (e) {
+        setMsg({ tone: "error", text: e.message });
+      } finally {
+        setBusy(null);
+      }
+    };
+
+    const publish = async () => {
+      setBusy("publish");
+      setMsg(null);
+      setConfirmPublish(false);
+      try {
+        const version = state.item.meta.version;
+        await zfetch(itemsUrl(state.model) + "/" + state.item.meta.ZUID + "/publishings", "POST", {
+          version,
+          publishAt: "now",
+          unpublishAt: "never"
+        });
+        const live = await readLive(state.model, state.item);
+        setState((s) => Object.assign({}, s, { live }));
+        setMsg(
+          live === version
+            ? { tone: "ok", text: "Published version " + version + ". The live site’s header uses it now." }
+            : { tone: "error", text: "Zesty accepted the publish, but the live version reads " + (live || "none") + ". Reload to check." }
+        );
+      } catch (e) {
+        setMsg({ tone: "error", text: e.message });
+      } finally {
+        setBusy(null);
+      }
+    };
+
+    const version = state.item ? state.item.meta.version : null;
+    const canPublish = !dirty && !busy && version !== null && state.live !== version;
+    const status = busy === "save"
+      ? "Saving…"
+      : busy === "publish"
+        ? "Publishing…"
+        : !state.savedJson
+          ? "Not saved yet: this is the built-in header."
+          : dirty
+            ? "Unsaved changes"
+            : "Saved (version " + version + ") · " + (state.live === version ? "live" : state.live ? "the live site shows version " + state.live : "not published yet");
+
+    const toneCls = { ok: "bg-[#e6f4ee] text-success", info: "bg-[#eef3fb] text-secondary", error: "bg-[#ffebeb] text-primary-hover" };
+
+    return (
+      <div className="pb-16">
+        {/* toolbar */}
+        <div className="sticky top-0 z-50 border-b border-[#e3e3e8] bg-surface">
+          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3">
+            <div>
+              <h1 className="text-title-lg font-bold leading-tight">Navigation Editor</h1>
+              <p className="text-[12.5px] text-content-muted">
+                {session.instance.name} · {session.user.firstName} {session.user.lastName} ({session.role})
+              </p>
+            </div>
+            <span className={cx("ml-auto text-[13px]", dirty ? "font-semibold text-content" : "text-content-muted")} role="status">{status}</span>
+            <a className="text-[13px] text-secondary underline" href="/" target="_blank" rel="noopener">Open the site</a>
+            <button type="button" className={neutralBtn} disabled={!dirty || !!busy || !state.savedJson} onClick={load}>Discard changes</button>
+            <button type="button" className={neutralBtn} disabled={!dirty || !!busy} onClick={() => save(false)}>Save draft</button>
+            <button type="button" className="btn btn-primary btn-sm disabled:cursor-not-allowed disabled:opacity-40" disabled={!canPublish} onClick={() => setConfirmPublish(true)} title={dirty ? "Save first" : ""}>
+              Publish
+            </button>
+          </div>
+          {confirmPublish && (
+            <div className="flex flex-wrap items-center justify-center gap-3 bg-[#fff6e8] px-6 py-2 text-[13px]" role="alert">
+              Publish version {version} to the live site? Visitors see it right away.
+              <button type="button" className="font-semibold underline" onClick={() => setConfirmPublish(false)}>Cancel</button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={publish}>Publish version {version}</button>
+            </div>
+          )}
+          {msg && (
+            <div className={cx("px-6 py-2 text-center text-[13px]", toneCls[msg.tone])} role="status">{msg.text}</div>
+          )}
+          {conflict && (
+            <div className="flex flex-wrap items-center justify-center gap-3 bg-[#fff6e8] px-6 py-2 text-[13px]" role="alert">
+              Someone saved the header after you opened it.
+              <button type="button" className="font-semibold underline" onClick={load}>Load theirs (drops your changes)</button>
+              <button type="button" className="font-semibold underline" onClick={() => save(true)}>Save mine over it</button>
+            </div>
+          )}
+        </div>
+
+        <Preview draft={draft} />
+
+        {/* lists + settings */}
+        <div className="mx-auto mt-8 grid max-w-[1280px] items-start gap-6 px-6 lg:grid-cols-[7fr_5fr]">
+          <div className="space-y-6">
+            <Card>
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="text-title-lg font-bold">Menu</h2>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => add("items", "New item")}>+ Add menu item</button>
+              </div>
+              <p className="mb-3 text-[12.5px] text-content-muted">Drag the handle or use ↑ ↓ to reorder. Select an item to edit it.</p>
+              <div className="space-y-1.5">
+                {menu.items.map((n, i) => (
+                  <div key={n._id} className="space-y-1">
+                    <Row item={n} group="items" index={i} count={menu.items.length} today={today} selected={isSel("items", i)} onSelect={() => setSel({ group: "items", i })} onMove={move("items")} drag={drag} />
+                    {n.children.map((c, j) => (
+                      <Row key={c._id} child item={c} group={"items-" + n._id} index={j} count={n.children.length} today={today} selected={isSel("items", i, j)} onSelect={() => setSel({ group: "items", i, j })} onMove={moveChild(i)} drag={drag} />
+                    ))}
+                  </div>
+                ))}
+                {menu.items.length === 0 && <p className="py-6 text-center text-content-muted">The menu is empty.</p>}
+              </div>
+              {menu.items.length > 8 && <p className="mt-3 text-[12.5px] text-primary-hover">More than 8 items may not fit the desktop header.</p>}
+            </Card>
+
+            <Card>
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="text-title-lg font-bold">Utility links</h2>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => add("utility", "New link")}>+ Add link</button>
+              </div>
+              <p className="mb-3 text-[12.5px] text-content-muted">The small links above the menu on desktop.</p>
+              <div className="space-y-1.5">
+                {menu.utility.map((u, i) => (
+                  <Row key={u._id} item={u} group="utility" index={i} count={menu.utility.length} today={today} selected={isSel("utility", i)} onSelect={() => setSel({ group: "utility", i })} onMove={move("utility")} drag={drag} extra={u.mobile ? <Badge>mobile top bar</Badge> : null} />
+                ))}
+                {menu.utility.length === 0 && <p className="py-4 text-center text-content-muted">No utility links.</p>}
+              </div>
+            </Card>
+
+            <Card>
+              <h2 className="mb-3 text-title-lg font-bold">Buttons</h2>
+              <div className="space-y-1.5">
+                {menu.ctas.map((c, i) => (
+                  <Row key={c._id} fixed item={c} group="ctas" index={i} count={2} today={today} selected={isSel("ctas", i)} onSelect={() => setSel({ group: "ctas", i })} extra={<Badge>{i === 0 ? "navy" : "red"}</Badge>} />
+                ))}
+              </div>
+            </Card>
+          </div>
+
+          <div className="lg:sticky lg:top-28">
+            {selected ? (
+              <Panel
+                key={selected._id}
+                kind={kind}
+                item={selected}
+                ctaIndex={sel.i}
+                pages={state.pages}
+                onChange={patchSelected}
+                onAddChild={addChild}
+                onRemove={removeSelected}
+              />
+            ) : (
+              <Card>
+                <p className="text-body-md text-content">Select an entry to change its label, link, dates or dropdown.</p>
+                <ul className="mt-3 list-disc space-y-1.5 pl-5 text-[12.5px] text-content-muted">
+                  <li><b>Save draft</b> writes a new version. The stage site shows it at once.</li>
+                  <li><b>Publish</b> puts the saved version on the live site.</li>
+                  <li>Links to pages follow a page’s new URL the next time this editor opens; save and publish to apply.</li>
+                  <li>{state.pages ? state.pages.length + " pages available to link." : "Loading this site’s pages…"}</li>
+                </ul>
+              </Card>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  krocAdminMount("kroc-nav-editor", "The Navigation Editor", (session) => <Editor session={session} />);
+})();
+</script>

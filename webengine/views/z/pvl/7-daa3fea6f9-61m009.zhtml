@@ -1,0 +1,4 @@
+<div className={styles.pvlRoot}>
+	{{block('/-/block/image_gallery.html?variant=7-e8f5cb8990-hvt0nm')}}
+	{{block('/-/block/featured_stories.html?variant=7-a8cff1e6bb-3v41dp')}}
+</div>

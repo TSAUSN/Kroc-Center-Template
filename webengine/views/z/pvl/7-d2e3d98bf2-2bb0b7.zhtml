@@ -7,5 +7,6 @@
 	{{block('/-/block/membership_family_play_comparison.html?variant=7-f4a9ababc5-8s4101')}}
 	{{block('/-/block/service_band.html?variant=7-e8ab87c18f-mgs3mf')}}
 	{{block('/-/block/quote.html?variant=7-de96e7ecff-rg714q')}}
+	{{block('/-/block/custom_forms.html?variant=7-e4c08ba5e4-2d6dbf')}}
 	{{block('/-/block/intro_band.html?variant=7-caafc0ece2-7dgxdf')}}
 </div>

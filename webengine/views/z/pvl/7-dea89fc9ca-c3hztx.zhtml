@@ -1,22 +1,8 @@
 <div className={styles.pvlRoot}>
-	{{block('/-/block/faqs.html?variant=7-b4cda39581-kx42q1')}}
-	<div>{{block('/-/block/people.html?variant=7-ceaef8c2c0-h5rftk')}}</div>
-	{{block('/-/block/people.html?variant=7-cacdaf87e9-p8c5q3')}}
-	{{block('/-/block/donation_block.html?variant=7-f0fbaed0cb-94c579')}}
-	<div>{{block('/-/block/image_gallery.html?variant=7-eac5c3e3b0-7d5fzh')}}</div>
-	<div>{{block('/-/block/image_gallery.html?variant=7-c2a3e9eacf-rhnfnv')}}</div>
-	<div>{{block('/-/block/image_gallery.html?variant=7-c08085c48e-5w2k63')}}</div>
-	{{block('/-/block/facility_section.html?variant=7-d482a09399-smrfvs')}}
-	{{block('/-/block/facility_section.html?variant=7-f886c4beed-ggklkl')}}
+	{{block('/-/block/hero.html?variant=7-9aa3cdaf99-r20v7c')}}
+	{{block('/-/block/featured_pages.html?variant=7-f2aa89ebc3-qzpwrw')}}
+	{{block('/-/block/featured_cards.html?variant=7-c4acf8a5e4-qfv8p5')}}
+	{{block('/-/block/featured_programs.html?variant=7-a6c2eeb6c3-8sbrw9')}}
+	{{block('/-/block/featured_stories.html?variant=7-bac0c78aea-cgk41f')}}
 	{{block('/-/block/intro_band.html?variant=7-c8e7d99ab9-xrb0v1')}}
-	<div>{{block('/-/block/intro_band.html?variant=7-90f180f38a-ngq0l3')}}</div>
-	{{block('/-/block/featured_stories.html?variant=7-aeb1ad91d6-6xgsxh')}}
-	{{block('/-/block/featured_pages.html?variant=7-92aca7d1db-6xhc6p')}}
-	{{block('/-/block/featured_volunteer_opportunities.html?variant=7-c0e8e5d395-lqn50z')}}
-	{{block('/-/block/membership_benefits_band.html?variant=7-d6baa0c7bf-w0vkzf')}}
-	{{block('/-/block/membership_tiers.html?variant=7-e09de29d81-g5j19d')}}
-	{{block('/-/block/membership_family_play_comparison.html?variant=7-dce2dae3a3-j1khws')}}
-	{{block('/-/block/day_pass_intro_band.html?variant=7-9ce082bf88-17pqrb')}}
-	{{block('/-/block/day_pass_passes.html?variant=7-c48fc1b485-sk9t7x')}}
-	{{block('/-/block/about_vision.html?variant=7-98f686f293-jdrk8t')}}
 </div>

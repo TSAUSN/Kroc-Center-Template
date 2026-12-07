@@ -26,15 +26,24 @@ the instance `<head>` is not editable) is the analog of the prototype's
    currentColor, sized via `h-*/w-*`)
 3. `<template id="kroc-current-view">{{ current_view }}</template>` — the
    server-rendered page body, inert until adopted
-4. `<div id="root">`
-5. React 18 UMD + ReactDOM + Babel standalone (CDN, production builds)
+4. `<div id="root">`, then `<script type="application/json"
+   id="kroc-saved-menu">`: the Navigation Editor's saved menu printed raw,
+   which `header.jsx` reads (§3 "Escaping: backslashes")
+5. React 18 UMD + ReactDOM + Babel standalone (CDN, production builds,
+   **pinned with SRI `integrity` hashes** since 2026-12-03: the Navigation
+   Editor runs under the loader with the visitor's Zesty session readable.
+   Bumping a version means recomputing its hash, or every page loses React)
 6. `<script type="text/babel" src="/components/*.jsx">` — components, in
    dependency order (**shared.jsx must load first**; top-level declarations
    are shared across Babel scripts)
 7. An inline Babel script defining `CurrentView` + `App` + `createRoot`
 
-**App tree:** `<App/>` = wrapper div → (`<SiteAlert/>` parked, page-mounted
-for now) → `<SiteHeader/>` → `<CurrentView/>` → `<SiteFooter/>`.
+**App tree:** `<App/>` = wrapper div → (`<SiteAlert/>` parked, mounted
+nowhere since 2026-11-16) → `<SiteHeader/>` → `<CurrentView/>` → `<SiteFooter/>`.
+**Chromeless pages** (no header/footer, `KROC_NO_CHROME`): the Blocks Catalog
+(by page ZUID + path), and any page whose body holds an element with
+`data-kroc-chromeless` — the Navigation Editor's view does, which holds on every
+center whatever the page's ZUID or URL there.
 
 **CurrentView (the bridge):** on mount it adopts the `<template>`'s DOM nodes
 into `<main>`, then re-creates every script tag found in the page body so
@@ -255,7 +264,8 @@ datasets; `../kroc-tractionrec-sync/docs/dataset-storage.md` §1):
   Call it at the outer level (`KROC_DS_HIDDEN_CLASS_PAGES`, catalogdata.jsx).
 - **`escapeForJs()` is a safe hand-built-string transport** for copy: all 236
   course description / rich-description values (quotes, newlines, curly
-  quotes) round-tripped byte-identical inside `"..."`. Print every dataset
+  quotes) round-tripped byte-identical inside `"..."`. Not for a field that
+  holds backslashes, such as JSON text ("Escaping: backslashes" below). Print every dataset
   value as a string (`"{{!x.field}}"`) — a bare empty number would not parse.
 - **`model.filter(...)` reads one item's value without a loop** (docs: Parsley
   index, "filter"; probed). Rules, each found the hard way:
@@ -278,6 +288,15 @@ datasets; `../kroc-tractionrec-sync/docs/dataset-storage.md` §1):
   "max hydration depth hit"}`, and depth 1 replaces every relation with that
   message, so the ZUIDs the joins need are lost. `truepath(<zuid>)` printed
   nothing here.
+- ⚠ **`toJson()` on an item that has a Freestyle layout also prints the
+  layout's block data, with escaping that breaks JavaScript** ("Expecting
+  Unicode escape sequence"; found 2026-11-17 on an event). On a pageset that
+  can carry blocks, print fields through a `views/datasets/` snippet with
+  `escapeForJs()` instead (`datasets/event.json`).
+- **`autolayout(auto)` on an item with no saved layout prints its raw fields**
+  in a `pal-container` (the class detail shows this). Wrap the call in
+  `<div class="[&>.pal-container]:hidden">` to show a layout when there is one
+  and nothing otherwise (`events` view).
 - ⚠ **`npm run format` moves a comma that follows a masked Parsley call** in a
   block view: `{{ include … }},` inside `[ … ]` came out as `[ ,{{each …}}`,
   which breaks the array. In formatted files (loader, homepage, block views)
@@ -295,6 +314,32 @@ since `toJson()` leaves media as ZUIDs.
 **Escaping caveat** — any field value placed inside a hand-built `"..."` JS
 string breaks on a double quote. `toJson()` is the safe transport; hand-built
 strings are acceptable for short plain-text fields only.
+
+**Escaping: backslashes (probed 2026-12-04, custom_forms).** Neither
+`escapeForJs()` nor `toJson()` escapes a backslash that is already in the
+value. Both escape a bare `"` but pass every backslash sequence through for
+JavaScript to decode, so **a field holding JSON text breaks inside a JS
+string**. A stored `\"` prints as `\\"` and ends the string (syntax error,
+the whole script dies). `\n` and `\t` become raw control characters, and
+`\u0022` becomes a bare quote; JSON.parse rejects all of them. Plain copy is
+safe because it holds no backslashes. To ship a JSON-text field:
+- **Print it raw into an inert tag**:
+  `<script type="application/json" data-x>{{!this.field}}</script>`, then read
+  `textContent` (the loader and the blocks catalog leave application/json
+  scripts in place). Raw printing keeps `\"`, `\n`, `\uXXXX` and `\/`, but
+  **collapses `\\` to `\`**.
+- **The writer stores** a backslash, and `<` (which could close the tag), as
+  `\u005c` / `\u003c`. `krocStoredJson` (admintools.jsx) also writes `"` as
+  `\u0022`.
+
+`views/-/block/custom_forms.html` does this for `form_json`. The loader does
+it for the header's `menu_json` (`<script id="kroc-saved-menu">`, read by
+`header.jsx`). Both editors write through `krocStoredJson` (admintools.jsx).
+**Parsley also collapses `\\` in a view's own source**, so
+type no doubled backslash in a `.jsx` view or a page view's script: a regex
+`/\\(.)/` arrived as `/\(.)/` and broke the Form Editor. Build it with
+`String.fromCharCode(92)` (see `krocStoredJson`). Single backslashes (`\s`,
+`\d`) survive.
 
 **Fetched JSON — `api.json.get`** (verified on
 `/test-page/`, which runs each case live). Parsley **does** make outbound HTTP
@@ -381,7 +426,8 @@ docs/freestyle-pages.md   building Freestyle pages from code (zesty-page.mjs, th
 webengine/
   views/
     loader                app shell (see §1)
-    homepage              autolayout + page-mounted <SiteAlert/>
+    homepage              autolayout only (the page-mounted <SiteAlert/> was
+                          removed 2026-11-16: not working; alert.jsx kept)
     components/
       styles.html         AUTO-GENERATED by build:css — never hand-edit
       icons.html          SVG sprite: pin chev search menu close arrowur home grid
@@ -391,7 +437,11 @@ webengine/
                           i-li / i-yt punch their counters as evenodd HOLES,
                           not hardcoded white fills — a white fill is invisible
                           when the glyph itself is white (hero social row)
-      shared.jsx          loads FIRST: SITE_NAME, PAGE_ZUID, SOCIAL_LINKS (globals
+      shared.jsx          loads FIRST: KROC_SECTION_HEAD (the section-head
+                          class string: 22px mobile / heading-md desktop — use it
+                          for any heading above a block), krocSocialUrl (adds
+                          https:// to a bare domain; social + footer links),
+                          SITE_NAME, PAGE_ZUID, SOCIAL_LINKS (globals
                           social_handles repeater + icon map), CURRENT_PATH, cx(),
                           isActive(), Icon, SocialLinks, CheckList (shared
                           check list — tone ondark|red|navy|default-green, 1|2
@@ -407,8 +457,21 @@ webengine/
                           per-session dismiss (sessionStorage by zuid)
       header.jsx          SiteHeader — nav + mega menus (Classes/Events, static
                           sets for now), drawer w/ accordions, logo/facility from
-                          globals; CTAs + utility bar hardcoded pending
-                          header_cta_1/2 + [custom_navigation]
+                          globals. Menu, utility links and the two CTAs come
+                          from the Navigation Editor's saved menu
+                          (KROC_SAVED_MENU: the [nav_editor] page item's
+                          menu_json, which the LOADER prints raw into
+                          <script type="application/json" id="kroc-saved-menu">
+                          since 2026-12-04; publish loader + header.jsx
+                          together, or live falls back to the default menu);
+                          each part falls back to the hardcoded defaults
+                          (NAV_ITEMS, HEADER_DATA). Seasonal items filter on the
+                          visitor's clock. krocHeaderFromMenu / krocNavFromMenu
+                          / krocMenuShows are shared with the editor; `menu`
+                          prop = the editor's desktop preview; useKrocNavDraft =
+                          its mobile preview (reads window.parent.krocNavDraft,
+                          same origin only). Mobile logo shrinks (min-w-0) so
+                          the bar never overflows a 360-390px phone
       footer.jsx          SiteFooter — Connect band (globals hero/logo), newsletter
                           vendor-form callout (newsletter_signup_url), SA mission
                           (fallback text; schema field pending), quick pills ←
@@ -420,7 +483,10 @@ webengine/
                           layout (D-17). Loads after cardgrid.jsx (useKrocMediaUrls)
       donation.jsx        DonationBlock — variants red|navy(|dark dormant)
       gallery.jsx         ImageGallery — mosaic (7-tile cap) | grid | carousel +
-                          GalleryLightbox (click-to-zoom, keyboard nav)
+                          GalleryLightbox (click-to-zoom, keyboard nav). Carousel =
+                          ONE contained slide on a dark stage + dots + caption
+                          (image title), per Figma 6.23; `eyebrow` field added
+                          2026-11-16
       facility.jsx        FacilitySection — photo carousel side + content; status
                           open|closed_seasonal|closed_maintenance; hours table or
                           closure notice
@@ -434,10 +500,19 @@ webengine/
                           PassCard (centred Day Pass card — bold audience +
                           label, 64px price, ages, own CTA);
                           ClassCard/EventCard/CategoryCard land here later
-      featuredstories.jsx FeaturedStories — grid 3-up | carousel, curation order
-                          restored from one-to-many CSV
+      featuredstories.jsx FeaturedStories — carousel | grid 3-up | featured
+                          ("Featured + List", 2026-11-19: the homepage Kroc
+                          Highlights design — first pick large beside three
+                          compact cards; mobile: large card + swipe rail).
+                          Optional `view_all_label` adds a link to the stories
+                          list. Curation order restored from the CSV (the story
+                          ZUID is under toJson()'s `meta`; it was read from a
+                          top-level key that doesn't exist, so order was lost
+                          until 2026-11-19)
       featuredpages.jsx   FeaturedPages — compact chips | grid cards from the
-                          `featured_pages` repeater; owns krocSortRows.
+                          `featured_pages` repeater; owns krocSortRows. Heading
+                          = the optional `heading` field only (2026-11-19);
+                          block_name is the admin label.
                           Page Logo / Page Hero ZUIDs resolve through
                           useKrocMediaUrls (cardgrid.jsx, called at render)
                           since 2026-11-09; no logo -> krocIconFor glyph.
@@ -587,12 +662,118 @@ webengine/
                           card: checklist + 3-col Standard-vs-Family-Play table
                           + serif accent line + centred CTA (block:
                           membership_family_play_comparison)
+      events.jsx          Events (the [events] pageset): krocEventFromItem,
+                          krocEventWhen / krocEventIsPast / krocEventCalendarUrl
+                          (Date & Time parsed by hand), EventCard, OtherEvents,
+                          EventDetail (Figma 6.11), EventsList (6.10: Upcoming /
+                          Past ?view=past, month, sort, search, pages of 6).
+                          Prices are text; Show
+                          Location / Room; contact email behind "Email {first
+                          name}" (D-17). Loads after catalog.jsx +
+                          catalogdetail.jsx (ShareLinks, which gained `label`)
+      featuredcards.jsx   FeaturedCards — homepage "Featured Classes & Events"
+                          (block: featured_cards, 7.20). Class picks -> ClassCard
+                          (live tr_classes; closed ones drop), event picks ->
+                          EventCard (past ones drop). Sorted by date. Empty ->
+                          message. Grid 3-up desktop, swipe rail mobile. Loads
+                          after events.jsx
+      featuredprograms.jsx FeaturedPrograms — homepage "Programs and Classes"
+                          (block: featured_programs, §17). ⚐ Features PROGRAMS
+                          provisionally (client to confirm categories vs
+                          programs). Card = tr_programs row (name, link, drops
+                          when inactive) + the program page's Program Icon and
+                          Card Summary; pick order; columns follow count
+      volunteers.jsx      Volunteers (v5 §35–36; Figma 6.13/6.14): VolunteerIndex
+                          (hero from the page fields, every current opportunity,
+                          Highlight + Why cards), VolunteerDetail (sidebar: range,
+                          shifts, location, trainings, Sign Up, calendar, contact
+                          behind "Email {first name}"; About + Role Requirements
+                          callout), OtherOpportunities. Day-only dates; no end =
+                          ongoing; ended ones drop off. Loads after events.jsx,
+                          featuredvolunteers.jsx, hero.jsx
+      forms.jsx           Custom forms: KrocFormField (one field, styled from
+                          the prototype's Field / .kroc-input; also radio,
+                          checkboxes, checkbox, heading, paragraph), KrocForm
+                          (card, heading, intro, Zesty-native submit, success
+                          state; `preview` = validate only, for the Form
+                          Editor). Fields come from form_json only
+                          (krocFormLayout: rows of 1–2 independent columns;
+                          shape in the header comment). Hidden fields
+                          (value, or a URL query param). Embedded forms
+                          (form_json mode "embed"): KrocFormEmbed frames an
+                          https form page, never the service's script;
+                          krocFormEmbedSrc turns a link / iframe code / Wufoo
+                          embed code into the frame URL and refuses
+                          *.zesty.io / *.zesty.dev (APP_SID); Wufoo ("px|key",
+                          needs ?embedKey=, added) and Jotform ("setHeight:")
+                          resize by postMessage from that frame only.
+                          Loads last (uses catalog.jsx's krocExternalUrl)
+      formtour.jsx        NOT loaded by the loader: the Form Editor's guided
+                          tour (2026-12-04), included into form_editor after
+                          admintools.jsx. KrocTour = a generic coach-mark
+                          engine (dimmed page, lit target, card; steps with
+                          target / when / before(ctx) — view state only, never
+                          the form), reusable by the Navigation Editor;
+                          KROC_FORM_TOUR = the steps, lighting the editor's
+                          data-tour="…" parts. Auto-plays once per browser
+                          (localStorage kroc-tour:form-editor); Tour button
+                          replays
+      admintools.jsx      NOT loaded by the loader: the editing tools' shared
+                          sign-in (APP_SID → Bearer), zfetch, loadSession,
+                          liveVersionOf, Card/Notice/Field/Badge/RemoveButton,
+                          loadPages + PagePicker (the site's pages, for nav
+                          links and a form's "go to a page"),
+                          krocAdminMount (sign-in gate + noindex + mount). Each
+                          tool's page view inlines it inside its own script
+                          IIFE with a Parsley include of /components/admintools.jsx,
+                          so visitors' pages never load it
       featuredvolunteers.jsx FeaturedVolunteerOpps — 3-up | 4-up OppCard grid;
                           one-to-many → [volunteer_opportunities] resolved with
                           FIND_IN_SET in the block view (item toJson + hero
                           getImage + getUrl), curation order restored from the
                           CSV; date-only dateline (krocOppDateline). Loads after
                           featuredpages.jsx (krocExternalUrl)
+    form_editor           Form Editor page (demo, 2026-12-03), the page view of
+                          single-page model [form_editor] at /form-editor/:
+                          builds [custom_forms] variants (list, new, duplicate)
+                          into their form_json — rows of 1 or 2 columns,
+                          form settings in the variant's own fields. A
+                          Built here / Embedded switch above the canvas (no
+                          question at creation); embedded = address + height
+                          in form_json, rows kept for switching back. Build
+                          is the preview: the canvas draws each field with
+                          KrocFormField (inputs inert) and takes clicks and
+                          drags around it (fields, rows, palette); Preview =
+                          the real KrocForm in preview mode; Submissions =
+                          env/leads filtered by form_name, CSV download
+                          (formula-safe). History = the item's versions
+                          (GET …/items/<zuid>/versions: full data per
+                          version), drawn with changes marked (fields matched
+                          by stored name) and restorable as unsaved changes,
+                          so a save puts them on top. Undo toast for removals;
+                          Ctrl/⌘+S, Esc, Alt+↑/↓. Save = PUT (listed: true, og_image
+                          stamped), Publish = publishings POST. Same sign-in
+                          as the Navigation Editor (admintools.jsx). Guided
+                          tour: formtour.jsx. People
+                          doc: docs/form-editor.md
+    nav_editor            Navigation Editor page (2026-12-03), the page view of
+                          single-page model [nav_editor] at /nav-editor/: edits
+                          + publishes the header (menu with dropdowns + seasonal
+                          dates, utility links incl. the mobile-top-bar one, the
+                          two CTAs) into its OWN item's menu_json. Rebuild of
+                          zesty-io/tsa-dynamic-nav. Runs under the loader,
+                          chromeless (data-kroc-chromeless), mounts on
+                          #kroc-nav-editor. Signs in with the visitor's Zesty
+                          APP_SID cookie (admintools.jsx, included), so
+                          *.zesty.io only (stage domain);
+                          calls Zesty from the browser, holds no secret. Save =
+                          new item version (PUT sends the page's web block as
+                          received), Publish = publishings POST (live). Detects
+                          a conflicting save; re-points page links whose URL
+                          changed. People doc: docs/navigation-editor.md
+    nav-editor.html       the editor's first home (a standalone custom file);
+                          now only forwards to /nav-editor/. Delete in the
+                          Manager's Code app when convenient
     blocks_catalog_page   internal block preview, no reload and nothing
                           hardcoded. Block list = /-/gql/ minus /-/instant/;
                           variants = /-/gql/<block>.json (ZUID scraped from
@@ -619,7 +800,10 @@ webengine/
                           (Parsley inside a .json view), included inside a loop
                           with a fixed alias: class.json (cls), course.json
                           (crs), program.json (prg), category.json (cat),
-                          membership-type.json (mt). Single related values
+                          membership-type.json (mt), event.json (ev — the
+                          [events] items, not a tr_ dataset), volunteer-opportunity.json
+                          (vo — [volunteer_opportunities]; also used by the
+                          featured_volunteer_opportunities block). Single related values
                           (page URLs) come from filter(), not a loop.
                           Used by the catalog page views + membership blocks
     tractionrec/          written by kroc-tractionrec-sync's FILE sync, which is
@@ -641,19 +825,37 @@ webengine/
 `about_joan_kroc_story`, `about_impact`, `hero`, `church_connect_links`,
 `church_ministries`, `church_kids`, `card_grid`, `careers_benefits`, `careers_jobs`, `careers_apply`,
 `rich_text`, `donate_impact`, `donate_planned_giving`, `anchor_links`,
-`hours_general`, `hours_areas`, `hours_closures`, `notice`, `step_columns`, `document_block`, `quote`, `map_block`, `service_band`.
-`[featured_volunteer_opportunities]` (block fields assumed:
-`block_name`, `block_title`, `view_all_link`, `display_mode`, one-to-many
-`featured_opportunities` → `[volunteer_opportunities]`; confirm the built
-block API IDs in the Code App and align the block view if they differ).
+`hours_general`, `hours_areas`, `hours_closures`, `notice`, `step_columns`, `document_block`, `quote`, `map_block`, `service_band`, `featured_cards`, `featured_programs`.
+`[featured_cards]` as built 2026-11-19 (model `6-dcede2a5c8-0hmx68`, variant
+"Home Featured Classes & Events" `7-c4acf8a5e4-qfv8p5`): `heading`,
+`featured_classes` (→ classes), `featured_events` (→ events). Erin's ask
+(💬1835746542): combine Featured Classes and Featured Events. **Two relation
+fields, not v5's polymorphic repeater** (a repeater can't hold a relation).
+**Sorted by date** (Japheth), not pick order. A first build also had
+`featured_courses` and a `promo_cards` repeater; both were hard-deleted the same
+day (Japheth: classes and events are the only concrete asks). ⚐ That leaves
+Erin's fallback "all custom content" card and ticket 2487's promo cards
+unbuilt. The block view never calls `toJson()` on the block (its relations
+would hydrate two levels deep); picks print through `datasets/class.json` and
+`event.json`. The old `featured_classes` placeholder model is untouched.
+`[featured_volunteer_opportunities]` as built: `block_name`, `block_title`,
+`view_all_link` (External URL, added 2026-12-01; until then the view read a
+field that didn't exist), `display_mode` (`Grid 3_up` | `Grid 4_up`),
+one-to-many `featured_opportunities` → `[volunteer_opportunities]`, printed
+through `datasets/volunteer-opportunity.json` (never `toJson()`). An unused
+`_featured_opportunities` repeater is still on the model.
 `[volunteer_opportunities]` as built: `opportunity_title`,
 `hero_image` (single Media), `excerpt`*, `start_date`* / `end_date` (Date &
 Time), `about_this_opportunity`* (WYSIWYG), `shifts` repeater {`label`,
 `time`}, `role_requirements` (WYSIWYG), `required_trainings` repeater
 {`training_name`} — no URL sub-field, so trainings cannot render as links
 yet — `location`, `register_link`, `redirect_url` (not in v5), `contact_name`
-/ `contact_phone` / `contact_email`. The `volunteer_opportunities` page view
-is still an autolayout stub.
+/ `contact_phone` / `contact_email`; since 2026-12-01 also `hero_image_mobile`,
+`hero_image_thumbnail`, `artwork_mode` and `required_trainings.training_url`.
+**Both volunteer page views are built (2026-12-01)**: index at `/volunteer/`
+(item `7-daa3fea6f9-61m009`; gained `hero_eyebrow`, `hero_image_mobile`,
+`artwork_mode`, `why_volunteer_title`), opportunities nested under it. Detail:
+`../KROC-draft/page-builds.md`.
 `[membership_benefits_band]` as specced (blocks-doc §3.1):
 `block_name` (admin label, not rendered), `eyebrow`, `title`*, `body`
 (WYSIWYG → `toJson()` + dangerouslySetInnerHTML), `checklist_items` repeater
@@ -1218,9 +1420,84 @@ white 9.07:1, the 70% panel label 4.54:1. Red-300 was left out because its 70%
 labels fall to 3.46:1. DOM order is copy, panel, photo (the name is read before
 the prices); the desktop grid places them, and mobile puts the photo first.
 
-**Still placeholder:** `external_embed`, `featured_classes`, `custom_forms`,
-`custom_navigation`. **Models not yet created** (v3): `featured_events`,
-`featured_programs`, `map_block`, `rate_cards`, `job_postings`,
+**Custom forms: the Form Editor (2026-12-03, demo).** Japheth chose a
+dedicated editor page over both prototype options, storing each form as JSON
+(not the repeater: with an editor the repeater only adds limits, such as no
+independent columns, flat options and a schema change per new setting).
+`[custom_forms]` gained **`form_json`** (textarea, `12-e687a8e3ff-5nnmz4`);
+the block view prints it raw into an application/json tag (§3 "Escaping:
+backslashes": escapeForJs broke on a `"` in an option) and `forms.jsx`
+renders it. **Embedded forms (2026-12-04)**: form_json may carry `mode:
+"embed"` + `embed: { url, height }` (rows kept); the block then frames
+another service's form (Wufoo, Jotform, Google Forms, …; entries stay there,
+not in Leads). Scholarships `7-a090b1cb85-hvfxx1` and Performing Arts Center
+`7-e8cec293cf-77g97n` embed their Wufoo forms (uploads: WebEngine 403s any
+multipart POST). Security: docs/editor-security.md "Embedded forms". This is
+not `[external_embed]`, which is still a placeholder. Built on the editor: "Demo · Party Booking"
+`7-80ee85e1a0-k80bp0` (independent columns + a radio group). Page model `[form_editor]` `6-8ed8d5e9ee-6qqlsb` (one `title`
+field, unused: the page holds no content), page item `7-ceedb49db5-mx2s2l` at
+`/form-editor/`, made through the API like `/nav-editor/`. People doc:
+`docs/form-editor.md`.
+
+**The prototype it replaced was removed on 2026-12-03** (Japheth: "cleanup the
+options b and c"): option B's `[form_field]` block (8 variants), `[forms]`
+pageset (`/membership-hold-request/`), `custom_forms.form_page` and the
+"(Option B)" form; option C's `custom_forms.fields` repeater (hard-deleted after
+its two forms were converted to `form_json` and renamed "Facility Rental
+Interest Form" `7-eae89b97bc-7x5gfl` and "Membership Hold Request"
+`7-e4c08ba5e4-2d6dbf`); both demo pages (`/custom-forms-option-b/`, `-c/`);
+`.kroc-form-layout`. Their six `z/pvl/` layout files (`7-82c4dec48b-rgf3xm`,
+`7-cce284e0a8-0khrg6`, `7-f8bbe184ee-znd8zk`, `.json` + `.zhtml`) are orphaned:
+delete them in the Manager's Code app. **Submission** is unchanged: POST to the
+current page with `zlf` = Form Name (entries land in **Leads**, grouped by
+form). Field names are the editor's "Stored as" names. **Fields cleaned up the
+same day:** `form_selector` (the old Feathery link, ❌ in schema-decisions
+§7.11) and `submit_url` (a per-form webhook, never set) were hard-deleted, so
+`[custom_forms]` is exactly what the editor writes: `form_name`,
+`submit_label`*, `post_submit_behavior`, `success_message`, `redirect_url`,
+`heading`, `intro`, `form_json` (+ the Manager's `og_image`), plus
+`email_recipients` (below). **Email per form (2026-12-03)**: Erin's list
+(ticket 2361 comment, Sep 15) gives every Phoenix form its own recipients,
+Scholarships three. `email_recipients` (text, comma-separated, "Email
+submissions to" in the editor) makes the form also send `zcf=1` +
+`email_override=<a,b>`; WebEngine then emails the entry to those addresses
+(tested: one address, two comma-joined, and the default). Two instance
+settings gate it (Settings → Contact Form, `env/settings` category
+`contact-form`): **nothing is sent while `sending_email` is empty** (first test
+round: stored, no email), and an override reaches only addresses on
+`safe_emails` ("Safe Email Send To List", CSV) — the guard that stops anyone
+editing the hidden field to send the site's mail elsewhere. The editor adds a
+form's addresses to `safe_emails` on save (never removes) and warns when
+`sending_email` is empty or the user can't write settings. `recipients` (the
+default To) is never used by our forms, but the working test had it filled, so
+whether WebEngine sends while it is empty is unverified (test skipped
+2026-12-03). Settings are per
+instance: each center sets its Sending Email once. ⚠ KROC's `sending_email` and
+`recipients` hold Japheth's test address until a center address replaces them.
+Posts to the live domain land in Leads too, with a delay. The meeting's
+webhook is ONE fixed target for every form: when it exists, add it as a
+Globals setting and a hidden `_zesty_webhook` input in `forms.jsx`, not as a
+form field. Background:
+`../KROC-draft/custom-forms-freestyle-findings.md`.
+
+**Still placeholder:** `external_embed`, `featured_classes`.
+**`[nav_editor]`** (`6-92f590b295-zsf2kr`, templateset,
+2026-12-03) is the Navigation Editor page and holds the header: one field,
+`menu_json` (textarea: Zesty has no JSON type). Its page item
+`7-8a8af38dff-p8b0hg` at `/nav-editor/` was made through the API (a single-page
+model made through the API gets NO page item — on a center, open Content →
+Navigation Editor in the Manager once) and carries the menu copied from
+`[custom_navigation]` "Main Navigation" v4 (= the old hardcoded header; not
+published yet). JSON shape: the comment above `KROC_SAVED_MENU` in header.jsx.
+`[custom_navigation]` (`6-eeb5b5cacf-zjptl8`) kept the `menu_json` field and
+item from the first build; nothing reads them now.
+**Deviates from schema-decisions §7.2b on purpose**: one JSON field instead of
+the per-item repeater (a repeater can't hold an Internal Link or nest the
+dropdown), and the header CTAs live here rather than in SCHEMA-3's
+`header_cta_1/2` Globals (never created) so the header is published as one
+unit. §7.2b's Seasonal + Start/End are built (`showFrom`/`showUntil`). The
+empty `menu_item_label` repeater on `[custom_navigation]` is untouched. **Models not yet created** (v3): `featured_events`,
+`rate_cards`, `job_postings`,
 `[event_categories]` taxonomy.
 
 **Featured-block build order** (dependency analysis vs v3): Stories ✅ →
@@ -1517,13 +1794,70 @@ submission target), `[donation_campaigns]` grid, `[rentals_tabs]`, and the
 
 ## 6. Known gaps / pending
 
-- **The homepage returns HTTP 400** (found 2026-11-09): its layout
-  (`z/pvl/7-dea89fc9ca-c3hztx.zhtml` + `.json`) still calls the deleted
-  Family Play "(copy)" variant `7-dce2dae3a3-j1khws`. Remove that block from
-  the homepage layout (Manager, or both files).
+- **Editor security (2026-12-03), one fix open:** `javascript:` links pass
+  `krocExternalUrl` and the header's menu links (menu, form redirect, block
+  link fields → session theft from a signed-in Owner on stage). Framing is
+  fixed by the instance setting Security → Content-Security-Policy
+  `frame-ancestors 'self' https://*.manager.zesty.io https://apps.zesty.io`
+  (KROC set; per center, center-sync.md §6). Details and the tsa-dynamic-nav
+  comparison: `docs/editor-security.md`.
+- **QA fixes (2026-12-01)**, one ticket at a time, logged in
+  `../KROC-draft/qa-fixes-tracker.md` (Superhuman not updated). New fields:
+  - `church_ministries`: `prayer_request_side`, `prayer_request_image`.
+    Descriptions also accept `[text](url)` links.
+  - `hero`: `background_video` / `background_video_mobile` (silent MP4 loop over
+    the image). A typed `<br>` in Heading/Subheading breaks the line. `image_overlay`
+    (On / Off, empty = On; 2026-12-07) turns off the dark gradient.
+  - `donation_block`: `background_image` (black 55% scrim); now one column
+    on desktop.
+  - `image_gallery`: `slide_fit` (contain | cover).
+  - `card_grid`: 3+ cards always 3-up. `people` cards: equal height.
+    `faqs` answers and left-aligned `intro_band` colour bands: no width cap.
 
-- Header CTAs + utility bar + nav hardcoded — awaiting `header_cta_1/2`
-  globals (SCHEMA-3) and the `[custom_navigation]` model (SCHEMA-1/2);
+- **Homepage built 2026-11-16** (`zesty-page.mjs`, item
+  `7-dea89fc9ca-c3hztx`, served at `/` though its pathPart is `zesty_home`):
+  Home Hero → Home Quick Links → Featured Classes & Events (`featured_cards`,
+  2026-11-19) → Kroc Highlights → Membership Band With Photo. The old test
+  layout that 400'd is gone. Programs and Classes (`featured_programs`,
+  2026-11-19) features programs PROVISIONALLY: categories vs programs is with
+  the client (page-builds.md). The map locator is apex-only. Detail: `../KROC-draft/page-builds.md`.
+
+- **Events (2026-11-17)**: `[events]` gained `excerpt`, `member_price` /
+  `public_price` (TEXT: Traction Rec has no events object, so nothing to read
+  a price from), `hero_image_mobile`, `hero_image_thumbnail`, `artwork_mode`
+  (same as `[hero]`; `hero_image` is the desktop image), `show_location`
+  (Yes/No, default Yes, per event) and `room`. **Event Detail is built**
+  (`events` view + `events.jsx`); per-event blocks come from the event's own
+  Freestyle layout (Summer Camp has a gallery + forms). **The Events list is
+  built** (`events_page` view: the shared HeroBlock + EventsList), and the
+  header's Events links point at it. Nine dummy events live under
+  `/events/`. Event Category is not added. Findings and item ZUIDs: `../KROC-draft/events.md`.
+- **`[events_tsa]` (2026-12-04)**, `6-eea9e2a79c-mp4rgc`: a clone of
+  `[events]` renamed to the national TSA instance's event field names
+  (`8-da979ebeab-d59gnx`, model `6-a2dbc1a6e2-x4pzmx`) plus TSA's extra
+  fields, so TSA's backend dev can migrate events field-for-field. KROC-only
+  fields are kept; only `title` is required. Its `city` / `state` /
+  `property` / `divisions` / `territories` relate to five new stub DATASETS
+  (`[cities]`, `[states]`, `[locations]`, `[divisions]`, `[territories]`, one
+  display field each). Nothing reads it yet: `[events]`, its views and
+  `events.jsx` are unchanged, and `views/events_tsa` is the generated
+  default. Rename map + migration notes: `../KROC-draft/events-migration-tsa.md`.
+- Header nav, utility bar and CTAs are editable in the Navigation Editor
+  (2026-12-03); the hardcoded values below are its defaults. `header.jsx`
+  v33 and the loader v117 (SRI hashes, chromeless marker, 11 more components)
+  are **published to live** (2026-12-03; the loader live before was v108, the
+  rollback target). Live header = the `[nav_editor]` page item's PUBLISHED
+  version, so it shows the defaults until someone clicks Publish in the
+  editor. `nav_editor` (only works on *.zesty.io) and `styles.html` were left
+  unpublished: the
+  editor only runs on *.zesty.io anyway, and the dev stylesheet lacks 15
+  classes older live components still use (the header's logo fix is an inline
+  style for that reason). Most informational pages 404 on live (never
+  published); the home page is live. Since
+  2026-11-16 the defaults point at the built pages (`/about-us/`, `/membership/`,
+  `/categories-page/`, `/rentals/`, `/church/`, `/careers/`, `/give/`,
+  `/hours/`); Events, Volunteer, Accessibility and footer Contact Us stay `#`
+  (no page);
   mega-menu content static until `[program_categories]` loop is re-verified
   and `[event_categories]` exists.
 - **Catalog content issues found (Manager fixes, not code):**

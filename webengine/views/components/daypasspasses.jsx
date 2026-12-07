@@ -74,7 +74,7 @@ function DayPassPasses(props) {
 
   return (
     <div className="mx-auto max-w-240">
-      <div className="grid grid-cols-1 items-stretch gap-6 sm:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-3.5 sm:grid-cols-2 lg:gap-6">
         {cards.map((c, i) => (
           <PassCard key={c.audience + i} card={c} />
         ))}

@@ -1,0 +1,28 @@
+<div className={styles.pvlRoot}>
+	<div style="display:flex" className={styles.pvlRow}>
+		<div style="flex:1" className={styles.pvlColumn}>
+			{{block('/-/block/form_field.html?variant=7-a48999c4f7-hgm71p')}}
+		</div>
+		<div style="flex:1" className={styles.pvlColumn}>
+			{{block('/-/block/form_field.html?variant=7-ba8783869f-6vrsnx')}}
+		</div>
+	</div>
+	{{block('/-/block/form_field.html?variant=7-80ffadc2c4-ns2pqj')}}
+	<div style="display:flex" className={styles.pvlRow}>
+		<div style="flex:1" className={styles.pvlColumn}>
+			{{block('/-/block/form_field.html?variant=7-908998e1e9-nt13c9')}}
+		</div>
+		<div style="flex:1" className={styles.pvlColumn}>
+			{{block('/-/block/form_field.html?variant=7-9a9ec5e990-ks4xcv')}}
+		</div>
+	</div>
+	<div style="display:flex" className={styles.pvlRow}>
+		<div style="flex:1" className={styles.pvlColumn}>
+			{{block('/-/block/form_field.html?variant=7-fcb6dfe1b4-fp6xlj')}}
+		</div>
+		<div style="flex:1" className={styles.pvlColumn}>
+			{{block('/-/block/form_field.html?variant=7-bcf8c7b8dc-fs46jq')}}
+		</div>
+	</div>
+	{{block('/-/block/form_field.html?variant=7-9094aa9e85-mxk14b')}}
+</div>

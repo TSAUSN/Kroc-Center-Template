@@ -49,7 +49,8 @@ function MapBlock(props) {
         href={"https://www.google.com/maps/dir/?api=1&destination=" + q}
         target="_blank"
         rel="noopener noreferrer"
-        className="btn btn-secondary"
+        // navy on the mobile design, red (primary) on the desktop one
+        className="btn btn-secondary lg:bg-primary lg:hover:bg-primary-hover"
       >
         {directions}
       </a>
@@ -79,20 +80,21 @@ function MapBlock(props) {
             {body}
           </p>
         )}
+        {/* QA 2530 (Erin): the address is bold with a location icon, and sits
+            above the map on mobile (here, in the copy, before the map). */}
+        {address && (
+          <div className="mb-3.5 flex items-start gap-2 text-[15px] leading-normal font-semibold text-content lg:mb-3.5 lg:text-[14.5px]">
+            <Icon className="mt-[3px] h-4 w-4 flex-none text-brand-red-300" id="#i-pin" />
+            <span>{address}</span>
+          </div>
+        )}
       </div>
       {map && (
         <div className="mb-3.5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mb-0 lg:self-center">
           {map}
         </div>
       )}
-      <div className="lg:col-start-1 lg:row-start-2 lg:self-start">
-        {address && (
-          <div className="mb-3 text-[15px] leading-normal text-content lg:mb-3.5 lg:text-[14.5px]">
-            {address}
-          </div>
-        )}
-        {buttons}
-      </div>
+      <div className="lg:col-start-1 lg:row-start-2 lg:self-start">{buttons}</div>
     </div>
   );
 }

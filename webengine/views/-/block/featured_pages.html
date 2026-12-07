@@ -3,7 +3,8 @@
 <script type="text/babel" data-presets="react">
 (() => {
   const data = {
-    title: "{{!this.block_name}}",
+    // block_name is the admin label; only the optional heading is shown
+    heading: "{{!this.heading.escapeForJs()}}",
     displayMode: "{{!this.display_mode}}",
     // repeater rows ship raw; the [] wrapper + .flat() keeps an empty field parsing
     pages: [{{ this.featured_pages }}]

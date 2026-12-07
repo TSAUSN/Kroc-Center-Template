@@ -31,5 +31,20 @@ The manual steps, for reference:
 ## Gotchas
 
 - **A block call to a variant that no longer exists fails the whole page with HTTP 400**, not just that block. On 2026-11-09 the homepage was 400 because its layout still named the deleted Family Play "(copy)" variant `7-dce2dae3a3-j1khws`. When a variant is deleted, remove it from every `z/pvl/*.zhtml` (and `.json`).
+- **The homepage's pathPart is `zesty_home`, but it is served at `/`.** Its page.json takes `"model": "homepage", "path": "zesty_home"`; the tool verifies at the item's `web.path` (built 2026-11-16).
 - An API-made page item has `version: null` until it is saved in the Manager. Dev renders it anyway; the live domain needs a publish.
-- **Unverified:** that the Manager's Layout editor opens an API-written `.json` cleanly and shows its blocks. Open the page once in the Manager to check before relying on it.
+- The Freestyle editor opens an API-written `.json` cleanly and finds each block's variant (verified 2026-11-23, column rows included; see below).
+
+## Custom tools, and rendering one page's layout somewhere else (custom-forms research, 2026-11-23)
+
+Learned while testing a Freestyle form builder on `/test-page/` (item `7-9aa3ebdfc7-0kr5hq`). Source: the Freestyle app bundle (`apps.zesty.io/freestyle/`, an iframe in the Manager) plus live tests.
+
+- **Manage → Manage Tools writes to `z/layouts/layouts.json`**, the same file as the column presets. Each tool is a key (its name) → `{uid, name, type, html, preview, classes, droppable, group…}`; new uids start at 300. Editing the file and pushing it is equivalent to the dialog. It is instance-wide: every editor sees every tool.
+- **Type `component` tools cannot be dragged in the current build.** The sidebar hides the Components tab (`sidebarTabLists.filter(e => 2 !== e.id)`). **Type `design` tools are listed in Elements → Designs** and drag fine. Columns presets are type `columns`.
+- **A placed tool is copied by value.** Its `html` is written into the page's `z/pvl/<item>.json` and `.zhtml`. Editing the tool later does not change pages that already use it.
+- **Per placement, a design tool only gets** width/height, margin/padding, Classes and background colour. There is no text or attribute editing, and `droppable` is ignored for designs: a `*` in a design's html prints literally, and nothing can be dropped into it. Only Heading/Paragraph/WYSIWYG elements have editable text (plus "Connect Content" to bind a field).
+- **The editor canvas shows a block's server HTML but runs no scripts**, so every React-mounted KROC block appears as an empty bar there. Where editors need to see a block in the canvas, print an inline-styled static preview in the block view and let React replace it (first done in the `form_field` block of the 2026-11-23 forms prototype, since removed). The canvas also has no site CSS, so classes don't help; use inline styles.
+- **An API-written layout with column rows opens cleanly in the editor** (verified 2026-11-23 on the Forms page `7-82c4dec48b-rgf3xm`). Column node shape: key `design:columns:2columns:<pos>:<rand>` with `columns` + `children` keyed `<fullName>-1:2 Columns - Equal:<i>`, each holding block nodes whose `newLoc` is that column key. The `.zhtml` is Freestyle's `buildHTMLTree`: a node with children splits its `html` on `*`.
+- **A dropped block gets a variant picker** (existing variants, searchable). Editing or creating a variant goes through "Edit Content", which leaves the Freestyle editor.
+- **Columns render with inline `display:flex` only.** `className={styles.pvlRow}` stays literal in the server output, so the default presets don't stack on mobile. A custom columns preset with real classes would.
+- **Rendering another item's layout works:** `{{each <model> as p where p.zuid = '{alias.field}'}}{{p.autolayout(auto)}}{{end-each}}`. It works from inside a block view too, and blocks inside that layout render (block-in-block is fine). A static `{{ include /z/pvl/<zuid>.zhtml }}` also renders. A dynamic include path (`/z/pvl/{$x}.zhtml`) renders nothing, and a `$variable` inside `where` hung the render, so interpolate a field or loop alias instead.

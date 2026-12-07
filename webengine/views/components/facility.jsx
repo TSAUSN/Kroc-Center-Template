@@ -18,7 +18,9 @@ function FacilityPhotos(props) {
     "absolute top-1/2 z-10 flex h-[34px] w-[34px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-[rgba(255,255,255,0.92)] text-content shadow-[0_2px_8px_rgba(0,0,0,0.18)]";
 
   return (
-    <div className="relative min-h-[300px] overflow-hidden bg-surface-muted">
+    // mobile: a 3:2 photo above the card copy (either side); desktop: the
+    // photo column, at least 300px tall
+    <div className="relative order-first aspect-[3/2] overflow-hidden bg-surface-muted lg:order-none lg:aspect-auto lg:min-h-[300px]">
       {photos.length > 0 && (
         <img
           src={photos[idx].src}
@@ -113,14 +115,16 @@ function FacilitySection(props) {
       )}
     >
       {side === "left" && photoEl}
-      <div className="px-6 py-6 lg:px-10 lg:py-9">
-        <div className="mb-3 flex flex-wrap items-center gap-3">
-          <h3 className="text-heading-md text-content">{d.facility_section_name}</h3>
+      <div className="px-5 pt-[18px] pb-5 lg:px-10 lg:py-9">
+        <div className="mb-2 flex flex-wrap items-center gap-2.5 lg:mb-3 lg:gap-3">
+          <h3 className="text-[19px] leading-[1.25] text-content lg:text-heading-md">
+            {d.facility_section_name}
+          </h3>
           {badge}
         </div>
         {d.description && (
           <div
-            className="mb-4 text-[15px] leading-relaxed text-content [&_p]:mb-2"
+            className="mb-3 text-[13px] leading-[1.6] text-content lg:mb-4 lg:text-[15px] lg:leading-relaxed [&_p]:mb-2"
             dangerouslySetInnerHTML={descriptionHtml}
           ></div>
         )}
@@ -138,7 +142,7 @@ function FacilitySection(props) {
         )}
         {closed && d.status_message ? (
           <div className="mb-5">
-            <div className="mb-2 font-mono text-[11px] uppercase tracking-[0.08em] text-[#888]">
+            <div className="mb-2 text-[11px] uppercase tracking-[0.08em] text-content-muted">
               Status
             </div>
             <div className="rounded-xl border border-[#f3cccc] bg-[#fbeaea] px-4 py-3 text-[13.5px] leading-normal text-[#8a1f1f]">
@@ -147,7 +151,7 @@ function FacilitySection(props) {
           </div>
         ) : hours.length > 0 ? (
           <div className="mb-5">
-            <div className="mb-2 font-mono text-[11px] uppercase tracking-[0.08em] text-[#888]">
+            <div className="mb-2 text-[11px] uppercase tracking-[0.08em] text-content-muted">
               Hours of Operation
             </div>
             <table className="w-full border-collapse">
@@ -169,7 +173,7 @@ function FacilitySection(props) {
           </div>
         ) : null}
         {d.cta_label && (
-          <a href={d.cta_url || "#"} className="btn btn-secondary btn-sm">
+          <a href={krocExternalUrl(d.cta_url) || "#"} className="btn btn-secondary btn-sm">
             {d.cta_label}
           </a>
         )}

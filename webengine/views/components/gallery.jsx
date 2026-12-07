@@ -84,48 +84,93 @@ function GalleryLightbox(props) {
   );
 }
 
+// Carousel (Figma 6.23 "See it before you sign in"): ONE full-width slide at
+// a time on a dark stage, white prev/next buttons, red position dots, and the
+// image's title as a caption under the dots. The image is contained, not
+// cropped, so a screenshot is never cut off (the stage letterboxes it). The
+// stage is 16:9 on mobile and the design's 470px band on desktop. Swipe on
+// touch; click opens the lightbox.
 function GalleryCarousel(props) {
-  const trackRef = React.useRef(null);
-
-  const nudge = (dir) => {
-    const el = trackRef.current;
-    if (el) {
-      el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: "smooth" });
-    }
-  };
+  const images = props.images;
+  const n = images.length;
+  const [idx, setIdx] = React.useState(0);
+  const touch = React.useRef(null);
+  const go = (dir) => setIdx((i) => (i + dir + n) % n);
+  const img = images[idx];
+  const arrowCls =
+    "absolute top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-surface text-content shadow-card lg:h-[42px] lg:w-[42px]";
 
   return (
-    <div className="relative">
+    <div>
       <div
-        ref={trackRef}
-        className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto rounded-[14px] scrollbar-none"
+        className="relative overflow-hidden rounded-[14px] bg-[#111114] lg:rounded-2xl"
+        onTouchStart={(e) => {
+          touch.current = e.touches[0].clientX;
+        }}
+        onTouchEnd={(e) => {
+          if (touch.current == null) {
+            return;
+          }
+          const dx = e.changedTouches[0].clientX - touch.current;
+          touch.current = null;
+          if (Math.abs(dx) > 40) {
+            go(dx < 0 ? 1 : -1);
+          }
+        }}
       >
-        {props.images.map((img, i) => (
-          <img
-            key={i}
-            src={img.src}
-            alt={img.alt || ""}
-            className="h-[260px] w-auto flex-none cursor-pointer snap-start rounded-[14px] bg-surface-muted object-cover lg:h-[340px]"
-            onClick={() => props.onSelect(i)}
-          />
-        ))}
+        <img
+          src={img.src}
+          alt={img.alt || ""}
+          className={cx(
+            "block aspect-[16/9] w-full cursor-pointer lg:aspect-auto lg:h-[470px]",
+            // QA 2537: Slide Fit "cover" fills the stage edge to edge (crops)
+            props.cover ? "object-cover" : "object-contain"
+          )}
+          onClick={() => props.onSelect(idx)}
+        />
+        {n > 1 && (
+          <React.Fragment>
+            <button
+              type="button"
+              aria-label="Previous image"
+              onClick={() => go(-1)}
+              className={cx(arrowCls, "left-3 lg:left-4")}
+            >
+              <Icon className="h-4 w-4 rotate-90" id="#i-chev" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next image"
+              onClick={() => go(1)}
+              className={cx(arrowCls, "right-3 lg:right-4")}
+            >
+              <Icon className="h-4 w-4 -rotate-90" id="#i-chev" />
+            </button>
+          </React.Fragment>
+        )}
       </div>
-      <button
-        type="button"
-        aria-label="Previous images"
-        onClick={() => nudge(-1)}
-        className="absolute left-3 top-1/2 flex h-[42px] w-[42px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-surface text-content shadow-card"
-      >
-        <Icon className="h-4 w-4 rotate-90" id="#i-chev" />
-      </button>
-      <button
-        type="button"
-        aria-label="Next images"
-        onClick={() => nudge(1)}
-        className="absolute right-3 top-1/2 flex h-[42px] w-[42px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-surface text-content shadow-card"
-      >
-        <Icon className="h-4 w-4 -rotate-90" id="#i-chev" />
-      </button>
+      {n > 1 && (
+        <div className="mt-3 flex justify-center gap-[7px]">
+          {images.map((_, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-label={"Show image " + (i + 1) + " of " + n}
+              aria-current={i === idx ? "true" : undefined}
+              onClick={() => setIdx(i)}
+              className={cx(
+                "h-[7px] w-[7px] cursor-pointer rounded-full lg:h-2 lg:w-2",
+                i === idx ? "bg-primary" : "bg-[#d2d2d6]"
+              )}
+            ></button>
+          ))}
+        </div>
+      )}
+      {img.alt && (
+        <p className="mt-2.5 text-center text-[11.5px] leading-[1.55] text-content-muted lg:mt-4 lg:text-[13.5px]">
+          {img.alt}
+        </p>
+      )}
     </div>
   );
 }
@@ -147,7 +192,13 @@ function ImageGallery(props) {
 
   let body;
   if (layout === "carousel") {
-    body = <GalleryCarousel images={images} onSelect={setLightbox} />;
+    body = (
+      <GalleryCarousel
+        images={images}
+        onSelect={setLightbox}
+        cover={String(d.slideFit || "").toLowerCase() === "cover"}
+      />
+    );
   } else if (layout === "grid") {
     body = (
       <div className="grid auto-rows-[160px] grid-cols-2 gap-2.5 lg:grid-cols-4">
@@ -169,7 +220,12 @@ function ImageGallery(props) {
 
   return (
     <div>
-      {d.title && <h3 className="mb-4 text-heading-md text-content">{d.title}</h3>}
+      {d.eyebrow && (
+        <div className="mb-1.5 text-[11px] tracking-[.14em] text-brand-red-300 uppercase lg:mb-2">
+          {d.eyebrow}
+        </div>
+      )}
+      {d.title && <h3 className={KROC_SECTION_HEAD}>{d.title}</h3>}
       {body}
       {lightbox >= 0 && (
         <GalleryLightbox

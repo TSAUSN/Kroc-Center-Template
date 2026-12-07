@@ -4,7 +4,7 @@ function FaqList(props) {
 
   return (
     <div>
-      {props.title && <h3 className="mb-4 text-heading-md text-content">{props.title}</h3>}
+      {props.title && <h3 className={KROC_SECTION_HEAD}>{props.title}</h3>}
       <div className="overflow-hidden rounded-card bg-surface">
         {items.map((item, i) => (
           <div key={i} className={cx(i > 0 && "border-t border-[#eaeaee]")}>
@@ -12,7 +12,7 @@ function FaqList(props) {
               type="button"
               aria-expanded={open === i}
               onClick={() => setOpen(open === i ? -1 : i)}
-              className="flex w-full cursor-pointer items-center justify-between gap-4 px-7 py-[22px] text-left text-body-lg text-content"
+              className="flex w-full cursor-pointer items-center justify-between gap-3.5 p-[18px] text-left text-[15.5px] text-content lg:gap-4 lg:px-7 lg:py-[22px] lg:text-body-lg"
             >
               <span>{item.question}</span>
               <span
@@ -26,7 +26,7 @@ function FaqList(props) {
             </button>
             {open === i && (
               <div
-                className="max-w-[680px] px-7 pb-6 text-[14.5px] leading-[1.65] text-content"
+                className="px-[18px] pb-5 text-[14px] leading-[1.6] text-content lg:px-7 lg:pb-6 lg:text-[14.5px] lg:leading-[1.65]"
                 dangerouslySetInnerHTML={item.answerHtml}
               ></div>
             )}

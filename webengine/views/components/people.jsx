@@ -63,22 +63,28 @@ function PhoneLine(props) {
 function PersonCard(props) {
   const p = props.person;
   return (
-    <div className="overflow-hidden rounded-card bg-surface">
+    // QA 2529: cards in a row share one height (the grid stretches them) and
+    // the contact link sits at the card foot, so wrapped text can't stagger them.
+    <div className="flex h-full flex-col overflow-hidden rounded-card bg-surface">
       {p.headshot ? (
         <img
           src={p.headshot}
           alt={p.name}
-          className="aspect-square w-full bg-surface-muted object-cover"
+          className="aspect-[3/2] w-full bg-surface-muted object-cover lg:aspect-auto lg:h-[300px]"
         />
       ) : (
-        <div className="aspect-square w-full bg-surface-muted"></div>
+        // Same footprint as a photo: 3:2 on mobile, the design's ~300px band on
+        // desktop (2-up and 3-up rows share one photo height in Figma).
+        <div className="aspect-[3/2] w-full bg-surface-muted lg:aspect-auto lg:h-[300px]"></div>
       )}
-      <div className="px-5 py-4">
+      <div className="flex flex-1 flex-col px-5 py-4">
         <div className="text-[17px] text-content">{p.name}</div>
         <div className="mb-2.5 text-[13px] text-content-muted">{p.role}</div>
         {p.bio && <p className="mb-3 text-[13px] leading-normal text-content">{p.bio}</p>}
-        <PhoneLine value={p.phone} className="mb-2.5" />
-        {p.email && <ContactLink name={p.name} email={p.email} small />}
+        <div className="mt-auto">
+          <PhoneLine value={p.phone} className="mb-2.5" />
+          {p.email && <ContactLink name={p.name} email={p.email} small />}
+        </div>
       </div>
     </div>
   );
@@ -212,11 +218,7 @@ function PeopleBlock(props) {
     const title = text(d.title);
     return (
       <div className={cx(title && "lg:pt-4")}>
-        {title && (
-          <h2 className="mb-3.5 text-[22px] leading-[1.2] text-content lg:mb-[18px] lg:text-heading-md lg:leading-[1.25]">
-            {title}
-          </h2>
-        )}
+        {title && <h2 className={KROC_SECTION_HEAD}>{title}</h2>}
         <div className={cx("grid grid-cols-1 gap-3 lg:gap-4", cols)}>
           {people.map((p, i) => (
             <PersonContact key={p.name + i} person={p} />
@@ -226,10 +228,22 @@ function PeopleBlock(props) {
     );
   }
 
+  // Cards fill the row, as in the design (3 leaders 3-up, 2 team members
+  // 2-up): columns follow the count, 4-up from four people. Literal strings so
+  // Tailwind compiles them.
+  const n = people.length;
+  const cardCols =
+    n === 1
+      ? "lg:max-w-[405px]"
+      : n === 2
+        ? "sm:grid-cols-2"
+        : n === 3 || n > 4
+          ? "sm:grid-cols-2 lg:grid-cols-3"
+          : "sm:grid-cols-2 lg:grid-cols-4";
   return (
     <div>
-      {d.title && <h3 className="mb-[18px] text-heading-md text-content">{d.title}</h3>}
-      <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {d.title && <h3 className={KROC_SECTION_HEAD}>{d.title}</h3>}
+      <div className={cx("grid grid-cols-1 items-stretch gap-4", cardCols)}>
         {people.map((p, i) => (
           <PersonCard key={p.name + i} person={p} />
         ))}

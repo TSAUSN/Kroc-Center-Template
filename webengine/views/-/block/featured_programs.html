@@ -1,0 +1,39 @@
+<section class="mx-4 mt-9 lg:mt-12" id="kroc-featured-programs-{{this.zuid}}"></section>
+
+<script type="text/babel" data-presets="react">
+(() => {
+  // No toJson() on this item (its relation would hydrate two levels deep).
+  // Programs print through views/datasets/program.json; their pages print the
+  // Zesty-only facts (icon, card summary) beside them, joined by URL in JS.
+  // Rows are separated with _arraycomma on their own line (npm run format moves
+  // a comma that follows a masked include).
+  const data = {
+    heading: "{{!this.heading.escapeForJs()}}",
+    viewAllLink: "{{!this.view_all_link.escapeForJs()}}",
+    catalogUrl: "{{each categories_page as cp limit 1}}{{cp.getUrl()}}{{end-each}}".trim(),
+    zuids: "{{!this.featured_programs}}",
+    programs: [
+      {{each tr_programs as prg where FIND_IN_SET(prg.page, '{this.featured_programs}')}}
+      {{ include /datasets/program.json }}
+      {{prg._arraycomma}}
+      {{end-each}}
+    ],
+    pages: [
+      {{each programs as pp where FIND_IN_SET(pp.zuid, '{this.featured_programs}')}}
+      {
+        zuid: "{{pp.zuid}}",
+        url: "{{pp.getUrl()}}",
+        icon: krocEventImage("{{!pp.program_icon.getImage(96)}}"),
+        summary: "{{!pp.card_summary.escapeForJs()}}",
+        subtitle: "{{!pp.hero_subtitle.escapeForJs()}}"
+      }
+      {{pp._arraycomma}}
+      {{end-each}}
+    ]
+  };
+
+  ReactDOM.createRoot(document.getElementById("kroc-featured-programs-{{this.zuid}}")).render(
+    <FeaturedPrograms data={data} />
+  );
+})();
+</script>

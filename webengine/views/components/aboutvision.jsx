@@ -35,11 +35,13 @@ function AboutVision(props) {
   }
 
   const copy = (
-    <div className="px-7 py-8 lg:px-11 lg:py-10">
-      <h3 className="mb-3.5 text-heading-md text-content">{d.title}</h3>
+    <div className="p-5 lg:px-11 lg:py-10">
+      <h3 className="mb-2.5 text-[22px] leading-[1.2] text-content lg:mb-3.5 lg:text-heading-md lg:leading-[1.25]">
+        {d.title}
+      </h3>
       {d.bodyHtml && d.bodyHtml.__html && (
         <div
-          className="kroc-prose mb-4 [&_p:last-child]:mb-0"
+          className="kroc-prose mb-3.5 text-[13px] leading-[1.6] lg:mb-4 lg:text-[15.5px] lg:leading-[1.7] [&_p]:mb-3 lg:[&_p]:mb-3.5 [&_p:last-child]:mb-0"
           dangerouslySetInnerHTML={d.bodyHtml}
         ></div>
       )}
@@ -53,7 +55,8 @@ function AboutVision(props) {
 
   return (
     <div className="grid grid-cols-1 overflow-hidden rounded-card bg-surface lg:grid-cols-[5fr_7fr]">
-      <div className="relative min-h-[320px] lg:min-h-[420px]">
+      {/* mobile: a 3:2 photo above the copy; desktop: the left column */}
+      <div className="relative aspect-[3/2] lg:aspect-auto lg:min-h-[420px]">
         <img
           src={d.image}
           alt={d.imageAlt || ""}

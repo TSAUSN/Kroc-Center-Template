@@ -127,7 +127,9 @@ function CardGrid(props) {
   }
 
   const n = cards.length;
-  const cols = n === 1 ? "" : n % 2 === 0 && n % 3 !== 0 ? "lg:grid-cols-2" : "lg:grid-cols-3";
+  // QA 2455 (Erin): rows of three on desktop, up to six cards. Two cards
+  // share a row; three or more run 3-up (4 = 3 + 1, not 2 x 2).
+  const cols = n === 1 ? "" : n === 2 ? "lg:grid-cols-2" : "lg:grid-cols-3";
 
   const pillRow = (pills) =>
     pills.length > 0 && (

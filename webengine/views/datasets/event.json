@@ -1,0 +1,27 @@
+(**
+  One [events] item as a JSON object for krocEventFromItem (events.jsx).
+  Include it inside a loop over events whose alias is ev. The caller adds the
+  resolved images and the URL beside it.
+  Not toJson(): on an event with a Freestyle layout, toJson() also prints the
+  layout's block data, and its escaping breaks the script (found 2026-11-17 on
+  Summer Camp Open House). Text goes through escapeForJs, which keeps quotes,
+  newlines and HTML intact and stays valid JSON. Every value is a string.
+**)
+{
+  "zuid": "{{ev.zuid}}",
+  "title": "{{!ev.title.escapeForJs()}}",
+  "excerpt": "{{!ev.excerpt.escapeForJs()}}",
+  "event_body": "{{!ev.event_body.escapeForJs()}}",
+  "start_datetime": "{{!ev.start_datetime}}",
+  "end_datetime": "{{!ev.end_datetime}}",
+  "member_price": "{{!ev.member_price.escapeForJs()}}",
+  "public_price": "{{!ev.public_price.escapeForJs()}}",
+  "register_link": "{{!ev.register_link.escapeForJs()}}",
+  "show_location": "{{!ev.show_location}}",
+  "room": "{{!ev.room.escapeForJs()}}",
+  "address": "{{!ev.address.escapeForJs()}}",
+  "contact_name": "{{!ev.contact_name.escapeForJs()}}",
+  "contact_email": "{{!ev.contact_email.escapeForJs()}}",
+  "contact_phone": "{{!ev.contact_phone.escapeForJs()}}",
+  "artwork_mode": "{{!ev.artwork_mode}}"
+}
